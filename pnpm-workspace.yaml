@@ -1,5 +1,6 @@
 allowBuilds:
   esbuild: true
 overrides:
-  vite: ^8.3.0
+  source-map-js: ^1.2.2
+  vite: ~8.3.3
   yaml: ^2.8.3

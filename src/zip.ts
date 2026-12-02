@@ -1,8 +1,12 @@
-import fs from 'node:fs'
+import { addAbortListener } from 'node:events'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { lstat, mkdtemp, readlink, rename, rm } from 'node:fs/promises'
+import { dirname, join, relative, resolve } from 'node:path'
+import { pipeline } from 'node:stream/promises'
 
 import ansis from 'ansis'
-import { ZipArchive } from 'archiver'
 import fse from 'fs-extra'
+import ZipStream from 'zip-stream'
 
 import echo, { renderPath } from './echo.js'
 import getBasename from './getBasename.js'
@@ -72,45 +76,80 @@ const execute = async (listSource: string[], target: string, options: OptionsReq
         : src,
     ),
   )
-  const listResource = await glob(patterns, { onlyFiles: true })
+  const output = normalizePath(`${target}/${filename}`)
+  const matches = await glob(patterns, { onlyFiles: true })
+  const sources = matches.filter((src) => relative(output, src) !== '')
+  if (matches.length && !sources.length) throw new Error('zip: output is also the only source')
+
+  const entries = await Promise.all(sources.map(async (src) => ({ src, stats: await lstat(src) })))
   await fse.ensureDir(target)
-
-  return new Promise<void>((resolve, reject) => {
-    const output = fs.createWriteStream(`${target}/${filename}`)
-    const archive = new ZipArchive({ zlib: { level: 9 } })
-    let message = ''
-
-    output.on('close', () => resolve())
-    output.on('error', reject)
-    archive.on('entry', (e) => (message = renderPath(e.name)))
-    archive.on('error', (error) => {
-      output.destroy()
-      reject(error)
-    })
-    archive.on('warning', (error) => {
-      output.destroy()
-      reject(error)
-    })
-
-    archive.on('progress', (e) => {
-      if (!message || !options.echo) return
-
-      const gray = ansis.gray(`${Math.round((e.fs.processedBytes * 100) / e.fs.totalBytes)}%`)
-      const magenta = ansis.magenta(message)
-      console.log(`${gray} ${magenta}`) // 保持使用 console 而非 echo，以避免多余前缀
-      message = ''
-    })
-
-    archive.pipe(output)
-
-    for (const src of listResource) {
-      const name = src.replace(base, '').replace(/^\/+/, '')
-      archive.file(src, { name })
-    }
-
-    void archive.finalize()
+  const temporaryDir = await mkdtemp(join(dirname(output), '.fire-keeper-zip-'))
+  const temporaryFile = join(temporaryDir, 'archive.zip')
+  const archive = new ZipStream({ zlib: { level: 9 } })
+  const controller = new AbortController()
+  const writing = pipeline(archive, createWriteStream(temporaryFile)).catch((error: unknown) => {
+    controller.abort(error)
+    throw error
   })
+  const adding = (async () => {
+    const total = entries.reduce((sum, { stats }) => sum + stats.size, 0)
+    let processed = 0
+    for (const { src, stats } of entries) {
+      const name = src.replace(base, '').replace(/^\/+/, '')
+      const attributes = { name, date: stats.mtime, mode: stats.mode }
+      if (stats.isSymbolicLink()) {
+        const link = await readlink(src)
+        const linkname = relative(dirname(src), resolve(dirname(src), link)).replaceAll('\\', '/')
+        await appendEntry(
+          archive,
+          null,
+          { ...attributes, type: 'symlink', linkname },
+          controller.signal,
+        )
+      } else {
+        controller.signal.throwIfAborted()
+        const input = createReadStream(src, { signal: controller.signal })
+        await appendEntry(archive, input, attributes, controller.signal).finally(() =>
+          input.destroy(),
+        )
+      }
+
+      processed += stats.size
+      if (options.echo) {
+        const progress = total ? Math.round((processed * 100) / total) : 100
+        console.log(`${ansis.gray(`${progress}%`)} ${ansis.magenta(renderPath(name))}`)
+      }
+    }
+    archive.finalize()
+  })().catch((error: unknown) => {
+    archive.destroy()
+    throw error
+  })
+
+  try {
+    await Promise.all([adding, writing])
+    await rename(temporaryFile, output)
+  } finally {
+    await Promise.allSettled([adding, writing])
+    await rm(temporaryDir, { recursive: true, force: true })
+  }
 }
+
+const appendEntry = (
+  archive: ZipStream,
+  input: Parameters<ZipStream['entry']>[0],
+  attributes: Parameters<ZipStream['entry']>[1],
+  signal: AbortSignal,
+) =>
+  new Promise<void>((resolveEntry, reject) => {
+    signal.throwIfAborted()
+    const abort = addAbortListener(signal, () => reject(signal.reason))
+    archive.entry(input, attributes, (error) => {
+      abort[Symbol.dispose]()
+      if (error) reject(error)
+      else resolveEntry()
+    })
+  })
 
 /**
  * Zip the source to the target.
