@@ -81,3 +81,5 @@ const fn = async (source: string | string[], { concurrency = 5 }: Options = {}) 
 ## 输出格式
 
 - 禁预告文字 · 状态用符号 ✓/✗/→ · 一次性批量 Edit · 数据优先 · 直达结论 · 工具间隔零输出 · 错误格式 `✗ {位置}:{类型}` · 代码块零注释 · ≥2 条用列表 · 路径缩写（. 项目根 · ~ 主目录）· 禁总结性重复 · 进度 {当前}/{总数} · 提问直入
+
+浏览器自动化工具统一使用全局 skill `~/.agents/skills/browser-workflow/SKILL.md`；项目原有验收禁令与业务入口继续适用。
