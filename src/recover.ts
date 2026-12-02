@@ -1,11 +1,10 @@
+import { rename } from 'node:fs/promises'
+
 import echo from './echo.js'
 import glob from './glob.js'
-import read from './read.js'
-import remove from './remove.js'
 import runConcurrent from './runConcurrent.js'
 import toArray from './toArray.js'
 import wrapList from './wrapList.js'
-import write from './write.js'
 
 type Options = {
   concurrency?: number
@@ -35,20 +34,22 @@ const recover = async (
     return
   }
 
+  const backups = new Set(listSource)
+  const entries = listSource.map((src) => ({ src, dest: src.slice(0, -4) }))
+  if (entries.some(({ dest }) => backups.has(dest))) {
+    throw new Error('recover: a destination overlaps a backup')
+  }
+
   await runConcurrent(
     concurrency,
-    listSource.map((src) => () => child(src, shouldEcho)),
+    entries.map(
+      ({ src, dest }) =>
+        () =>
+          rename(src, dest),
+    ),
   )
 
   if (shouldEcho) echo('recover', `recovered **${wrapList(source)}**`)
-}
-
-const child = async (source: string, shouldEcho: boolean) => {
-  const content = await read(source, { echo: shouldEcho })
-  if (content === undefined) return
-  const targetPath = source.endsWith('.bak') ? source.slice(0, -4) : source
-  await write(targetPath, content, { echo: shouldEcho })
-  await remove(source, { echo: shouldEcho })
 }
 
 export default recover

@@ -1,13 +1,14 @@
 import { exec, getBasename, glob, read, write } from '../src/index.js'
 
 const main = async () => {
-  if (!(await runTasks())) {
-    console.error('Tests failed, aborting build.')
-    return
-  }
+  const [testCode] = await exec('pnpm test')
+  if (testCode !== 0) throw new Error(`Tests failed (exit code ${testCode})`)
 
   await makeIndex()
-  await exec('tsdown')
+
+  const [buildCode] = await exec('tsdown')
+  if (buildCode !== 0) throw new Error(`tsdown failed (exit code ${buildCode})`)
+
   await makeApiDoc()
 }
 
@@ -63,11 +64,6 @@ const makeListModule = async () => {
     listModuleCache.push(...(await glob(['./src/*.ts', '!**/index.ts'])).map(getBasename))
   }
   return listModuleCache
-}
-
-const runTasks = async () => {
-  const [code] = await exec('pnpm test')
-  return code === 0
 }
 
 export default main

@@ -12,7 +12,7 @@ type Options = Extract<fse.WriteFileOptions, object> & {
  * Write content to file with automatic type handling and path creation
  * @param source - File path (directories created if needed)
  * @param content - Content (string, Buffer, Blob, objects auto-stringified)
- * @param options - File writing options (encoding, mode, flag) plus {echo?} to silence logs
+ * @param options - Encoding string or file writing options (encoding, mode, flag, echo). Null uses defaults
  * @example
  * await write('file.txt', 'Hello world')
  * await write('config.json', { port: 3000 })  // Auto-stringified
@@ -21,7 +21,7 @@ type Options = Extract<fse.WriteFileOptions, object> & {
 const write = async (
   source: string,
   content: unknown,
-  options: Options = {},
+  options: Options | BufferEncoding | null = {},
   ...rest: unknown[]
 ): Promise<void> => {
   if (rest.length) throw new TypeError('write: too many arguments — merge { echo } into options')

@@ -1,9 +1,8 @@
 import fse from 'fs-extra'
 
 import echo from './echo.js'
-import getName from './getName.js'
 import glob from './glob.js'
-import normalizePath from './normalizePath.js'
+import resolveCopyTarget from './internal/resolveCopyTarget.js'
 import runConcurrent from './runConcurrent.js'
 import wrapList from './wrapList.js'
 
@@ -53,10 +52,12 @@ const copy = async (
     return
   }
 
-  // 并发复制
+  const filename = typeof options === 'object' ? optionObject?.filename : options
   await runConcurrent(
     optionObject?.concurrency ?? DEFAULT_CONCURRENCY,
-    listSource.map((src) => () => child(src, target, options)),
+    listSource.map(
+      (src) => async () => fse.copy(src, await resolveCopyTarget(src, target, filename)),
+    ),
   )
 
   // 输出信息
@@ -66,25 +67,6 @@ const copy = async (
   if (shouldEcho) {
     echo('copy', `copied **${wrapList(source)}**${targetInfo}${optionsInfo}`.trim())
   }
-}
-
-const child = async (source: string, target?: Dirname, options?: Dirname | Options) => {
-  const { basename, dirname: sourceDirname, extname, filename } = getName(source)
-
-  // 目标目录
-  const dirname = !target
-    ? sourceDirname
-    : typeof target === 'string'
-      ? target
-      : await target(sourceDirname)
-
-  const fallback = dirname === sourceDirname ? `${basename}.copy${extname}` : filename
-
-  // 文件名
-  const option = typeof options === 'object' ? asOptions(options)?.filename : options
-  const name = typeof option === 'function' ? await option(filename) : (option ?? fallback)
-
-  await fse.copy(source, normalizePath(`${dirname}/${name}`))
 }
 
 export default copy

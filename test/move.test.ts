@@ -1,3 +1,6 @@
+import { symlink } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import isExist from '../src/isExist.js'
@@ -42,6 +45,49 @@ describe('move', () => {
     expect(await isExist(`${dirTarget}/b.txt`)).toBe(true)
     expect(await isExist(fileA)).toBe(false)
     expect(await isExist(fileB)).toBe(false)
+  })
+
+  it('目标文件也匹配源 glob 时应保留目标文件', async () => {
+    await move(`${TEMP_DIR}/**/*.txt`, dirTarget)
+
+    expect(await read(fileTarget)).toBe('hello')
+    expect(await read(`${dirTarget}/b.txt`)).toBe('world')
+    expect(await isExist(fileA)).toBe(false)
+    expect(await isExist(fileB)).toBe(false)
+  })
+
+  it('多个源文件映射到同一目标时应拒绝且保留源文件', async () => {
+    const other = `${TEMP_DIR}/sub/a.txt`
+    await write(other, 'other')
+
+    await expect(move([fileA, other], dirTarget)).rejects.toThrow('same destination')
+    expect(await read(fileA)).toBe('hello')
+    expect(await read(other)).toBe('other')
+    expect(await isExist(fileTarget)).toBe(false)
+  })
+
+  it('目标覆盖匹配到的源文件时应拒绝且保留所有文件', async () => {
+    await write(fileTarget, 'existing')
+
+    await expect(move(`${TEMP_DIR}/**/*.txt`, dirTarget)).rejects.toThrow('overlaps a source')
+    expect(await read(fileA)).toBe('hello')
+    expect(await read(fileTarget)).toBe('existing')
+  })
+
+  it('目标通过目录链接覆盖另一个源时应保留两个源', async () => {
+    const alias = `${TEMP_DIR}/alias`
+    const out = `${TEMP_DIR}/out`
+    await write(fileTarget, 'existing')
+    await symlink(resolve(dirTarget), alias, 'junction')
+
+    await expect(
+      move([fileA, fileTarget], (dir) => (dir.endsWith('/target') ? out : alias), {
+        concurrency: 1,
+      }),
+    ).rejects.toThrow('overlaps a source')
+    expect(await read(fileA)).toBe('hello')
+    expect(await read(fileTarget)).toBe('existing')
+    expect(await isExist(out)).toBe(false)
   })
 
   it('应支持目标路径为函数', async () => {

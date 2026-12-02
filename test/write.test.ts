@@ -94,10 +94,10 @@ describe('write - 基础功能测试', () => {
   it('应兼容旧版字符串与 null options', async () => {
     const filePath = tempFile('legacy-options.txt')
 
-    await write(filePath, 'aGk=', 'base64' as never)
+    await write(filePath, 'aGk=', 'base64')
     expect(await read(filePath)).toBe('hi')
 
-    await write(filePath, 'hello', null as never)
+    await write(filePath, 'hello', null)
     expect(await read(filePath)).toBe('hello')
   })
 
