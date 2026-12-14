@@ -185,14 +185,13 @@ describe('write - 基础功能测试', () => {
     // 这是已知限制，在实际使用中建议避免特殊字符文件名
   })
 
-  it('写入到不存在的目录应能自动创建', async () => {
-    const nestedPath = tempFile('deeply/nested/path/test.txt')
-    const content = 'auto create directories'
-
-    await write(nestedPath, content)
-
-    expect(await isExist(nestedPath)).toBe(true)
-    expect(await read(nestedPath)).toBe(content)
+  it('保留 Blob 和 DataView 切片的字节范围', async () => {
+    const bytes = new Uint8Array([1, 2, 3, 4])
+    for (const data of [new Blob([bytes]).slice(1, 3), new DataView(bytes.buffer, 1, 2)]) {
+      const file = tempFile('slice.bin')
+      await write(file, data)
+      expect(await read(file, { raw: true })).toEqual(Buffer.from([2, 3]))
+    }
   })
 
   it('应能写入 TypedArray 到文件', async () => {

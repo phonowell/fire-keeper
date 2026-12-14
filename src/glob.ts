@@ -8,11 +8,8 @@ type ListSource = string[] & {
   __IS_LISTED_AS_SOURCE__: true
 }
 
-const createEmptyResult = (): ListSource => {
-  const result: ListSource = [] as unknown as ListSource
-  result.__IS_LISTED_AS_SOURCE__ = true
-  return result
-}
+const markListed = (paths: string[]): ListSource =>
+  Object.assign(paths, { __IS_LISTED_AS_SOURCE__: true as const })
 
 const isListedAsSource = (input: string | string[] | ListSource): input is ListSource =>
   Array.isArray(input) && !!(input as ListSource).__IS_LISTED_AS_SOURCE__
@@ -32,18 +29,11 @@ const main = async (
   options?: Options,
 ): Promise<ListSource> => {
   if (isListedAsSource(input)) return input
-  if (!input || input.length === 0) return createEmptyResult()
+  if (!input || input.length === 0) return markListed([])
 
   const patterns = toArray(input).map(normalizePath).filter(Boolean)
 
-  const result = (await glob(patterns, {
-    absolute: true,
-    dot: true,
-    ...options,
-  })) as ListSource
-
-  result.__IS_LISTED_AS_SOURCE__ = true
-  return result
+  return markListed(await glob(patterns, { absolute: true, dot: true, ...options }))
 }
 
 export default main

@@ -30,45 +30,17 @@ const write = async (
     typeof options === 'object' && options !== null ? options : { encoding: options }
   const { echo: shouldEcho = true, ...fseOptions } = opts
 
-  if (typeof content === 'string' || content instanceof Buffer) {
-    await writeContent(source, content, fseOptions, shouldEcho)
-    return
-  }
-
-  if (content instanceof ArrayBuffer) {
-    await writeContent(source, new Uint8Array(content), fseOptions, shouldEcho)
-    return
-  }
-
-  if (ArrayBuffer.isView(content)) {
-    await writeContent(
-      source,
-      new Uint8Array(content.buffer, content.byteOffset, content.byteLength),
-      fseOptions,
-      shouldEcho,
-    )
-    return
-  }
-
-  if (content instanceof Blob) {
-    await writeContent(source, new Uint8Array(await content.arrayBuffer()), fseOptions, shouldEcho)
-    return
-  }
-
-  const str =
-    typeof content === 'object' && content !== null ? JSON.stringify(content) : String(content)
-
-  await writeContent(source, str, fseOptions, shouldEcho)
+  await fse.outputFile(normalizePath(source), await serialize(content), fseOptions)
+  if (shouldEcho) echo('write', `wrote **${wrapList(source)}**`)
 }
 
-const writeContent = async (
-  source: string,
-  content: Uint8Array | string,
-  options: fse.WriteFileOptions,
-  shouldEcho: boolean,
-) => {
-  await fse.outputFile(normalizePath(source), content, options)
-  if (shouldEcho) echo('write', `wrote **${wrapList(source)}**`)
+const serialize = async (content: unknown): Promise<string | Uint8Array> => {
+  if (typeof content === 'string' || content instanceof Uint8Array) return content
+  if (content instanceof ArrayBuffer) return new Uint8Array(content)
+  if (ArrayBuffer.isView(content))
+    return new Uint8Array(content.buffer, content.byteOffset, content.byteLength)
+  if (content instanceof Blob) return content.bytes()
+  return typeof content === 'object' && content !== null ? JSON.stringify(content) : String(content)
 }
 
 export default write

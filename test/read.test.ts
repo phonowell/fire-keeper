@@ -94,4 +94,7 @@ describe('read', () => {
     await remove(glob1)
     await remove(glob2)
   })
+  it('raw 跳过 JSON 解析', async () => {
+    expect(await read(jsonFile, { raw: true })).toEqual(Buffer.from(JSON.stringify({ foo: 'bar' })))
+  })
 })

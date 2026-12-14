@@ -25,8 +25,6 @@ type Result<T, S extends string, R extends boolean> = T extends undefined
         : Buffer
   : T
 
-// variable
-
 const EXTNAMES = [
   '.coffee',
   '.css',
@@ -71,16 +69,13 @@ const read = async <T = undefined, S extends string = string, R extends boolean 
   options?: Options,
 ): Promise<Result<T, S, R> | undefined> => {
   const shouldEcho = options?.echo ?? true
-  let src = source
-  const listSource = await glob(src, { onlyFiles: true })
-
-  if (!listSource.length) {
+  const [src] = await glob(source, { onlyFiles: true })
+  if (!src) {
     if (shouldEcho) echo('read', `**${source}** not existed`)
 
     return undefined
   }
 
-  src = listSource[0] as S
   const content = await fse.readFile(src)
   if (shouldEcho) echo('read', `read **${source}**`)
 

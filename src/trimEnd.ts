@@ -8,7 +8,7 @@
  * trimEnd('hello...', '.')    // 'hello'
  */
 const trimEnd = (source: string, chars?: string) => {
-  if (chars === undefined) return source.replace(/\s+$/, '')
+  if (chars === undefined) return source.trimEnd()
   if (!chars) return source
 
   const escaped = chars.replace(/[\\^$.*+?()[\]{}|-]/g, '\\$&')

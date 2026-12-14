@@ -18,6 +18,6 @@
 const findIndex = <T>(
   list: T[],
   fn: (value: T | undefined, index: number, array: T[]) => boolean,
-): number => list.findIndex((value, index) => fn(value, index, list))
+): number => list.findIndex(fn)
 
 export default findIndex

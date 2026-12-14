@@ -4,16 +4,16 @@ const main = async () => {
   const [testCode] = await exec('pnpm test')
   if (testCode !== 0) throw new Error(`Tests failed (exit code ${testCode})`)
 
-  await makeIndex()
+  const modules = (await glob(['./src/*.ts', '!**/index.ts'])).map(getBasename).sort()
+  await makeIndex(modules)
 
   const [buildCode] = await exec('tsdown')
   if (buildCode !== 0) throw new Error(`tsdown failed (exit code ${buildCode})`)
 
-  await makeApiDoc()
+  await makeApiDoc(modules)
 }
 
-const makeApiDoc = async () => {
-  const listModule = [...(await makeListModule())].sort()
+const makeApiDoc = async (listModule: string[]) => {
   const sections = [
     '# fire-keeper API',
     '',
@@ -25,7 +25,7 @@ const makeApiDoc = async () => {
     const content = await read<string>(`./src/${mod}.ts`)
     if (!content) continue
 
-    const docs = (content.match(/^\/\*\*[\s\S]*?^\s*\*\//gm) ?? [])
+    const docs = (content.match(/^\/\*\*[\s\S]*?\*\//gm) ?? [])
       .map((block) =>
         block
           .replace(/^\/\*\*|\*\/$/g, '')
@@ -43,9 +43,7 @@ const makeApiDoc = async () => {
   await write('./dist/api.md', sections.join('\n'))
 }
 
-const makeIndex = async () => {
-  const listModule = await makeListModule()
-
+const makeIndex = async (listModule: string[]) => {
   const content = [
     ...listModule.map((it) => `import ${it} from './${it}.js'`),
     '',
@@ -56,14 +54,6 @@ const makeIndex = async () => {
   ].join('\n')
 
   await write('./src/index.ts', content)
-}
-
-const listModuleCache: string[] = []
-const makeListModule = async () => {
-  if (!listModuleCache.length) {
-    listModuleCache.push(...(await glob(['./src/*.ts', '!**/index.ts'])).map(getBasename))
-  }
-  return listModuleCache
 }
 
 export default main

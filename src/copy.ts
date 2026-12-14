@@ -15,11 +15,6 @@ type Options = {
   filename?: Filename
 }
 
-const DEFAULT_CONCURRENCY = 5
-
-const asOptions = (input: unknown): Options | undefined =>
-  typeof input === 'object' && input !== null ? (input as Options) : undefined
-
 /**
  * Copy files with concurrent operations and flexible path handling
  * @param source - File path(s) or glob pattern(s)
@@ -43,7 +38,7 @@ const copy = async (
     onlyFiles: false,
   })
 
-  const optionObject = asOptions(options)
+  const optionObject = typeof options === 'object' ? options : undefined
   const shouldEcho = optionObject?.echo ?? true
 
   if (!listSource.length) {
@@ -54,19 +49,17 @@ const copy = async (
 
   const filename = typeof options === 'object' ? optionObject?.filename : options
   await runConcurrent(
-    optionObject?.concurrency ?? DEFAULT_CONCURRENCY,
+    optionObject?.concurrency ?? 5,
     listSource.map(
       (src) => async () => fse.copy(src, await resolveCopyTarget(src, target, filename)),
     ),
   )
 
-  // 输出信息
+  if (!shouldEcho) return
   const targetInfo = target && typeof target === 'string' ? ` to **${target}**` : ''
   const optionsInfo = options && typeof options === 'string' ? ` as **${options}**` : ''
 
-  if (shouldEcho) {
-    echo('copy', `copied **${wrapList(source)}**${targetInfo}${optionsInfo}`.trim())
-  }
+  echo('copy', `copied **${wrapList(source)}**${targetInfo}${optionsInfo}`)
 }
 
 export default copy

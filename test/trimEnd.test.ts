@@ -55,5 +55,7 @@ describe('trimEnd', () => {
     expect(trimEnd('foo', 'f')).toBe('foo') // 仅首字符
   })
 
-  // 类型错误相关用例已移除，遵循仅测试当前模块功能的要求
+  it('只去掉末尾空白', () => {
+    expect(trimEnd('  a\u00a0\n')).toBe('  a')
+  })
 })

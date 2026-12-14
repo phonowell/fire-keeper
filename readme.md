@@ -3,16 +3,7 @@
 一个专注于自动化工作的 Node.js/TypeScript 工具箱。
 A Node.js/TypeScript toolkit focused on automation tasks.
 
-## 特点 | Features
-
-- 📦 纯 ESM 模块设计
-- 🚀 支持 Node.js ≥24
-- 🔧 丰富的文件操作工具
-- ⚡ 高效的并发执行
-- 📋 强大的命令行工具
-- 👁️ 实时文件监听
-- ✅ 完整的 TypeScript 类型支持
-- 🧪 基于 TDD 的开发流程
+需要 Node.js ≥24，使用 ESM，提供 TypeScript 类型声明。
 
 ## 安装 | Installation
 
@@ -44,43 +35,13 @@ await fk.remove('./temp') // 删除文件夹
 
 ## 功能索引 | Function Index
 
-完整签名与示例见各模块 JSDoc；npm 包内含自动生成的 `dist/api.md`（全部 40 个导出）。
+各模块的参数与示例见源码 JSDoc，npm 包内附自动生成的 `dist/api.md`。
 
-| 分类 | 函数                                                            | 说明                                            |
-| ---- | --------------------------------------------------------------- | ----------------------------------------------- |
-| 文件 | `backup`                                                        | 创建 `.bak` 备份                                |
-| 文件 | `clean`                                                         | 删除文件并清理空父目录                          |
-| 文件 | `copy`                                                          | 复制文件/目录，支持 glob 与改名                 |
-| 文件 | `download`                                                      | 下载文件到目录                                  |
-| 文件 | `isExist`                                                       | 检查路径是否存在                                |
-| 文件 | `isSame`                                                        | 比较多文件内容是否一致                          |
-| 文件 | `mkdir`                                                         | 递归创建目录                                    |
-| 文件 | `move`                                                          | 移动（copy + remove）                           |
-| 文件 | `read`                                                          | 按扩展名智能读取解析                            |
-| 文件 | `recover`                                                       | 从 `.bak` 恢复                                  |
-| 文件 | `remove`                                                        | 删除文件/目录/通配符                            |
-| 文件 | `rename`                                                        | 重命名（仅 basename）                           |
-| 文件 | `stat`                                                          | 获取文件状态，无匹配返回 `null`                 |
-| 文件 | `write`                                                         | 写入，自动建目录与类型处理                      |
-| 文件 | `zip`                                                           | 创建 ZIP 压缩包                                 |
-| 路径 | `getBasename` `getDirname` `getExtname` `getFilename` `getName` | 路径组件解析                                    |
-| 路径 | `glob`                                                          | 文件匹配，返回可复用 `ListSource`               |
-| 路径 | `home` `root`                                                   | 主目录 / 当前工作目录（正斜杠）                 |
-| 路径 | `normalizePath`                                                 | 规范化路径（`~` `.` `..` `!`）                  |
-| 执行 | `exec`                                                          | 跨平台命令执行（sh / PowerShell）               |
-| 执行 | `run`                                                           | 立即执行函数                                    |
-| 执行 | `runConcurrent`                                                 | 并发任务控制                                    |
-| 执行 | `sleep`                                                         | 延时                                            |
-| CLI  | `argv`                                                          | 命令行参数解析                                  |
-| CLI  | `echo`                                                          | 格式化日志（含 `freeze/whisper/pause/resume`）  |
-| CLI  | `prompt`                                                        | 交互式提示（支持缓存）                          |
-| CLI  | `wrapList`                                                      | 列表格式化输出                                  |
-| 监听 | `watch`                                                         | 文件变更监听（防抖，仅 `change`）               |
-| 工具 | `at`                                                            | 安全取值（数组/嵌套对象）                       |
-| 工具 | `findIndex` `flatten` `toArray` `toDate` `trimEnd`              | 数组/字符串工具                                 |
-| 工具 | `os`                                                            | 系统识别（`macos`/`windows`/`linux`/`unknown`） |
-
-通用约定：文件类 API 的 `source` 均支持 `string | string[]` 与 glob；`options.echo: false` 可静默日志；无匹配时回显并早返回。
+- 文件操作：`backup`、`recover`、`clean`、`copy`、`move`、`rename`、`remove`、`mkdir`、`download`、`zip`
+- 读写与查找：`glob`、`read`、`write`、`stat`、`isExist`、`isSame`、`watch`
+- 路径：`getName`、`getBasename`、`getDirname`、`getExtname`、`getFilename`、`normalizePath`、`home`、`root`
+- 命令行与执行：`argv`、`echo`、`prompt`、`wrapList`、`exec`、`run`、`runConcurrent`、`sleep`、`os`
+- 数据处理：`at`、`findIndex`、`flatten`、`toArray`、`toDate`、`trimEnd`
 
 ## 常用示例 | Examples
 
@@ -89,59 +50,33 @@ import { backup, copy, remove, zip } from 'fire-keeper'
 
 await remove('./dist')
 await copy('./src', './dist')
-await zip('./dist/**/*', './build/output.zip')
+await zip('./dist/**/*', './build', 'output.zip')
 await backup('./config.json', { concurrency: 3 })
 ```
 
 ```typescript
-import { glob, runConcurrent, watch } from 'fire-keeper'
+import { glob, read, runConcurrent, watch } from 'fire-keeper'
 
 const files = await glob('./src/**/*.ts')
 await runConcurrent(
   5,
-  files.map((f) => () => process(f)),
+  files.map((f) => () => read(f)),
 )
 
 const unwatch = watch(files, (path) => console.log('changed:', path), { debounce: 300 })
-unwatch()
+process.once('SIGINT', () => void unwatch())
 ```
 
 ## 开发指南 | Development
 
-### 项目结构 | Project Structure
+| 命令         | 用途                                |
+| ------------ | ----------------------------------- |
+| `pnpm test`  | 串行运行测试                        |
+| `pnpm build` | 测试、生成入口、打包并生成 API 文档 |
+| `pnpm lint`  | 自动修复并格式化                    |
+| `pnpm task`  | 选择并运行任务                      |
 
-```
-fire-keeper/
-├── src/          # 源代码（JSDoc 即 API 文档源）
-├── dist/         # 构建输出（自动生成，含 api.md）
-├── test/         # 测试文件
-├── tasks/        # 构建任务
-├── plans/        # 任务计划
-└── package.json
-```
-
-### 开发命令 | Development Commands
-
-```shell
-# 运行测试
-pnpm test
-
-# 构建项目
-pnpm build
-
-# 代码 lint
-pnpm lint
-
-# 运行自定义任务
-pnpm task [name]
-```
-
-### 核心约束 | Core Constraints
-
-- 仅使用默认导出（`export default fn`）
-- 相对导入必须带 `.js` 扩展名
-- 代码修改必须同步更新测试
-- 遵循 TDD 开发流程
+开发约定见 [AGENTS.md](./AGENTS.md)。
 
 ## 许可证 | License
 

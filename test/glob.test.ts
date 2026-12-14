@@ -92,4 +92,8 @@ describe('glob', () => {
     expect(result.length).toBeGreaterThan(0)
     expect(result.some((p) => p.includes('.dotfile') || p.includes('.hidden'))).toBe(true)
   })
+  it('空结果也能直接复用', async () => {
+    const empty = await glob([])
+    expect(await glob(empty)).toBe(empty)
+  })
 })

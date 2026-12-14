@@ -116,4 +116,9 @@ describe('copy', () => {
     await copy(src)
     expect(await read(target)).toBe('old')
   })
+  it('允许省略目标目录并通过选项异步改名', async () => {
+    await write(TEMP_DIR + '/a.txt', 'a')
+    await copy(TEMP_DIR + '/a.txt', undefined, { filename: async (name) => 'new-' + name })
+    expect(await read(TEMP_DIR + '/new-a.txt')).toBe('a')
+  })
 })
