@@ -14,6 +14,25 @@ describe('sleep', () => {
     echo.isFrozen = false
   })
 
+  it('超长等待不能溢出为立即完成', async () => {
+    vi.useFakeTimers()
+    try {
+      const done = vi.fn()
+      const pending = sleep(2 ** 31 + 9, { echo: false }).then(done)
+      await vi.advanceTimersByTimeAsync(2 ** 31 - 1)
+      expect(done).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(10)
+      await pending
+      expect(done).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('拒绝无法计时的正延迟', async () => {
+    await expect(sleep(Infinity)).rejects.toThrow(RangeError)
+    await expect(sleep(Number.MAX_VALUE)).rejects.toThrow(RangeError)
+  })
+
   it('默认参数应立即返回，无日志输出', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => void 0)
     await sleep()

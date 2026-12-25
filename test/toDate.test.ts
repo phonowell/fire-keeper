@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest'
 import toDate from '../src/toDate.js'
 
 describe('toDate', () => {
+  it.each(['2023-02-29', '2024/04/31', '2025-02-30T12:00:00+08:00', '2100-02-29'])(
+    '拒绝被日期解析器顺延的 %s',
+    (input) => {
+      expect(() => toDate(input)).toThrow('invalid input')
+    },
+  )
+  it('允许闰日和时区转换后日期变化', () => {
+    expect(toDate('2000-02-29T23:00:00-02:00').toISOString()).toBe('2000-03-01T01:00:00.000Z')
+  })
+
   it('应正确处理 Date 对象输入', () => {
     const now = new Date()
     expect(toDate(now).getTime()).toBe(now.getTime())
@@ -28,8 +38,10 @@ describe('toDate', () => {
 
   // 类型约束外输入不再测试
 
-  it('应抛出异常：日期早于 1970-01-01', () => {
+  it('应抛出异常：时间不晚于 Unix 纪元', () => {
     expect(() => toDate('1969-12-31')).toThrow('invalid input')
+    expect(() => toDate(0)).toThrow('invalid input')
+    expect(toDate(1).getTime()).toBe(1)
     expect(() => toDate(-1)).toThrow('invalid input')
   })
 

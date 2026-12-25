@@ -21,6 +21,11 @@ describe('os', () => {
     })
   }
 
+  it.each(['darwinning', 'twin', 'linuxish'])('不能用子串猜测平台 %s', (platform) => {
+    setPlatform(platform)
+    expect(os()).toBe('unknown')
+  })
+
   it('macOS/Darwin 识别', () => {
     setPlatform('darwin')
     expect(os()).toBe('macos')

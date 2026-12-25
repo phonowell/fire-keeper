@@ -1,8 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import flatten from '../src/flatten.js'
 
 describe('flatten', () => {
+  it('深层嵌套和共享子数组按出现顺序展开，跳过空槽', () => {
+    const shared = Array<unknown>(2)
+    shared[1] = undefined
+    let nested: unknown[] = [1, shared]
+    for (let i = 0; i < 20000; i++) nested = [nested]
+    expect(flatten([nested, 2, shared])).toEqual([1, undefined, 2, undefined])
+  })
+  it('循环引用明确报错', () => {
+    const cycle: unknown[] = []
+    cycle.push([cycle])
+    expect(() => flatten(cycle)).toThrow(/cyclic/)
+  })
+
   it('基础展开与递归', () => {
     expect(flatten([1, [2, 3], 4])).toEqual([1, 2, 3, 4])
     expect(flatten([1, [2, [3, [4]]], 5])).toEqual([1, 2, 3, 4, 5])
@@ -40,6 +53,9 @@ describe('flatten', () => {
     const files = ['./package.json', ['./README.md', ['./tsconfig.json']]]
     const flat = flatten(files)
     expect(flat).toEqual(['./package.json', './README.md', './tsconfig.json'])
-    expect(flat).toHaveLength(3)
+    expectTypeOf(flat).toEqualTypeOf<string[]>()
+    const readonly = flatten([[1], [2, [3]]] as const)
+    expectTypeOf(readonly).toEqualTypeOf<(1 | 2 | 3)[]>()
+    expect(readonly).toEqual([1, 2, 3])
   })
 })

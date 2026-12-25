@@ -13,23 +13,16 @@
  * ```
  */
 const toDate = (input: Date | number | string) => {
-  const result = (() => {
-    if (input instanceof Date) return new Date(input)
-    if (typeof input === 'number') return new Date(input)
-
-    if (typeof input === 'string') {
-      const date = new Date(input)
-      if (!isNaN(date.getTime())) return date
-
-      // 最后尝试替换连字符的方式
-      return new Date(input.replace(/-/g, '/'))
+  if (typeof input === 'string') {
+    const parts = /^(\d{4})([-/])(\d{1,2})\2(\d{1,2})(?=[Tt\sZz]|$)/u.exec(input.trim())
+    if (parts) {
+      const [, year, , month, day] = parts
+      const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate()
+      if (Number(day) > last) throw new Error('invalid input')
     }
-
-    throw new Error('invalid input')
-  })()
-
-  if (isNaN(result.getTime()) || result <= new Date(0)) throw new Error('invalid input')
-
+  } else if (!(input instanceof Date) && typeof input !== 'number') throw new Error('invalid input')
+  const result = new Date(input)
+  if (!(result.getTime() > 0)) throw new Error('invalid input')
   return result
 }
 

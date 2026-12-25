@@ -1,9 +1,9 @@
-import child from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 
 import ansis from 'ansis'
 
 import echo from './echo.js'
-import os from './os.js'
 
 type Options = {
   echo?: boolean
@@ -13,29 +13,26 @@ type Options = {
 export type Result = [number, string, string[]]
 
 const getCommandString = (cmd: string | string[]) => {
-  const commands = Array.isArray(cmd) ? cmd : [cmd]
-  if (!commands.length) return ''
-  if (commands.length === 1) return commands[0]
-
-  if (os() === 'windows') {
+  const commands = (Array.isArray(cmd) ? cmd : [cmd]).filter((command) => command.trim())
+  if (process.platform === 'win32') {
     return commands
       .map(
         (command) =>
-          `${command}; if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
+          `${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; exit 1 }`,
       )
-      .join(' ')
+      .join('\n')
   }
-
-  return commands.join(' && ')
+  // An && list disables errexit inside its non-final groups.
+  return commands.join('\ncase $? in 0) ;; *) exit "$?" ;; esac\n')
 }
 
 /**
- * Cross-platform shell command execution with output capture
- * @param {string | string[]} cmd - Single command or array of commands
+ * Run non-interactive shell commands and collect non-empty UTF-8 lines
+ * @param {string | string[]} cmd - Commands share one shell. Blank entries are ignored.
  * @param {Object} [options] - Configuration options
  * @param {boolean} [options.silent] - Suppress command output logging
  * @param {boolean} [options.echo] - Suppress the command echo line
- * @returns {Promise<[number, string, string[]]>} [exitCode, lastOutput, allOutputs]
+ * @returns {Promise<[number, string, string[]]>} [exitCode, lastLine, lines]
  *
  * @example
  * // Multiple commands execute in order and stop on first failure
@@ -57,60 +54,44 @@ const exec = (
 }
 
 const executeCommand = (command: string, silent: boolean): Promise<Result> => {
-  const [cmder, arg] =
-    os() === 'windows'
-      ? [
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-Command',
-            `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${command}`,
-          ],
-        ]
-      : ['/bin/sh', ['-c', command]]
+  const windows = process.platform === 'win32'
+  const shell = windows ? 'powershell.exe' : '/bin/sh'
+  const args = windows
+    ? [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; ${command}`,
+      ]
+    : ['-c', command]
 
   return new Promise<Result>((resolve) => {
-    const cacheAll: string[] = []
-    let cacheLast = ''
-
-    const onData = (type: 'default' | 'error') => (data: Uint8Array) => {
-      const message = parseMessage(data)
-      cacheAll.push(message)
-      cacheLast = message
-      if (!silent) info(type, message)
+    const lines: string[] = []
+    const record = (line: string, isError: boolean) => {
+      if (!line.trim()) return
+      lines.push(line)
+      if (!silent && !echo.isSilent) console.log(isError ? ansis.red(line) : ansis.gray(line))
     }
-
-    const spawnOptions = os() === 'windows' ? { shell: false } : {}
-    const proc = child.spawn(cmder, arg, spawnOptions)
-
-    proc.stderr.on('data', onData('error'))
-    proc.stdout.on('data', onData('default'))
-
-    proc.on('error', (error) => {
-      const message = error.message.trim()
-      if (message) {
-        cacheAll.push(message)
-        cacheLast = message
-        if (!silent) info('error', message)
-      }
-
-      resolve([1, cacheLast, cacheAll])
-    })
-
-    proc.on('close', (code: number | null) => resolve([code ?? 1, cacheLast, cacheAll]))
+    let failed = false
+    const fail = (error: Error) => {
+      failed = true
+      record(error.message, true)
+    }
+    const proc = spawn(shell, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    for (const input of [proc.stdout, proc.stderr]) {
+      const reader = createInterface({ input, crlfDelay: Infinity })
+      reader.on('error', fail)
+      reader.on('line', (line) => record(line, input === proc.stderr))
+    }
+    proc.on('error', fail)
+    proc.on('close', (code) =>
+      resolve([
+        code === null || code < 0 || (failed && code === 0) ? 1 : code,
+        lines.at(-1) ?? '',
+        lines,
+      ]),
+    )
   })
 }
-
-const info = (type: string, message: string) => {
-  if (!message) return
-  console.log(type === 'error' ? ansis.red(message) : ansis.gray(message))
-}
-
-const parseMessage = (buffer: Uint8Array) =>
-  buffer
-    .toString()
-    .trim()
-    .replace(/\r/g, '\n')
-    .replace(/\n{2,}/g, '\n')
 
 export default exec

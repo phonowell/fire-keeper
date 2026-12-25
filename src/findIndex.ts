@@ -2,7 +2,7 @@
  * Find the first array element's index that matches a predicate
  * @template T - Array element type
  * @param {T[]} list - The array to search
- * @param {function(T, number, T[]): boolean} fn - Test function
+ * @param {function(T | undefined, number, T[]): boolean} fn - Test function
  * @returns {number} First matching index or -1 if not found
  *
  * @example
@@ -10,10 +10,10 @@
  * findIndex([1, 2, 3], x => x > 1) // returns 1
  *
  * // With objects
- * findIndex(users, u => u.id === 2)
+ * findIndex(users, u => u?.id === 2)
  *
  * // Type-safe predicate
- * findIndex(items, (x): x is Item => x.type === 'test')
+ * findIndex(items, (x): x is Item => x?.type === 'test')
  */
 const findIndex = <T>(
   list: T[],

@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+
 import { afterEach, describe, expect, it } from 'vitest'
 
 import argv from '../src/argv.js'
@@ -9,8 +11,28 @@ describe('argv', () => {
     process.argv = originalArgv
   })
 
+  it.each(['help', 'version'])('将 --%s 返回给调用程序而不退出或打印', (flag) => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import argv from './src/argv.ts'
+      process.argv=['node','task','--${flag}']
+      console.log(JSON.stringify((await argv()).${flag}))
+    `,
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(result.status).toBe(0)
+    expect(result.stdout.trim()).toBe('true')
+  })
+
   it('应解析进程参数为对象', async () => {
-    const result = await argv()
+    const parsed = argv()
+    expect(parsed).toBeInstanceOf(Promise)
+    const result = await parsed
     expect(Array.isArray(result._)).toBe(true)
     expect(typeof result.$0).toBe('string')
   })

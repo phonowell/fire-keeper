@@ -7,6 +7,10 @@
  * toArray('hello')     // ['hello']
  * toArray([1, 2, 3])   // [1, 2, 3] (unchanged)
  */
-const toArray = <T>(input: T | T[]): T[] => (Array.isArray(input) ? input : [input])
+function toArray<T extends readonly unknown[]>(input: T): T
+function toArray<T>(input: T | T[]): T[]
+function toArray(input: unknown): readonly unknown[] {
+  return Array.isArray(input) ? input : [input]
+}
 
 export default toArray

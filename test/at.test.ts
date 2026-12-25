@@ -1,8 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import at from '../src/at.js'
 
 describe('at', () => {
+  it('原型属性不是数据，显式同名字段仍可读取', () => {
+    expect(at({}, 'constructor')).toBeUndefined()
+    expect(at({ nested: {} }, 'nested.toString')).toBeUndefined()
+    expect(at({ constructor: false }, 'constructor')).toBe(false)
+    expect(at({ nested: { toString: 0 } }, 'nested.toString')).toBe(0)
+  })
+
   it('数组索引与极端边界', () => {
     const arr = [10, 20, 30]
     expect(at(arr, 0)).toBe(10)
@@ -81,9 +88,15 @@ describe('at', () => {
     expect(at(objWithDot, 'a.b')).toBe(42)
   })
 
-  it('内存对象访问', () => {
-    const testObj = { a: { b: 123 } }
-    expect(at(testObj, 'a.b')).toBe(123)
-    expect(at(testObj, 'a')).toEqual({ b: 123 })
+  it('数组索引、分段路径与括号语法的类型和结果一致', () => {
+    const obj = { items: [{ value: 7 }] }
+    const bracket = at(obj, 'items[0].value')
+    const dotted = at(obj, 'items.0.value')
+    const parts = at(obj, 'items', '0', 'value')
+    expectTypeOf(bracket).toEqualTypeOf<number | undefined>()
+    expectTypeOf(dotted).toEqualTypeOf<number | undefined>()
+    expectTypeOf(parts).toEqualTypeOf<number | undefined>()
+    expect([bracket, dotted, parts]).toEqual([7, 7, 7])
+    expect(at(obj, 'items[9].value')).toBeUndefined()
   })
 })

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import echo, { renderPath } from '../src/echo.js'
+import home from '../src/home.js'
+import root from '../src/root.js'
 
 describe('echo', () => {
   let logSpy: ReturnType<typeof vi.spyOn>
@@ -60,16 +62,72 @@ describe('echo', () => {
     expect(logSpy).toHaveBeenCalled()
   })
 
-  it('renderPath 路径转换', () => {
-    expect(renderPath('/')).toBe('/')
-    expect(renderPath('')).toBe('')
-    expect(renderPath('/not/home/or/root')).toBe('/not/home/or/root')
-    expect(renderPath('./package.json')).toMatch(/package\.json/)
+  it('只缩写完整路径段，切换目录后使用新的工作目录', () => {
+    const cwd = root()
+    expect(renderPath(cwd)).toBe('.')
+    expect(renderPath(cwd + '/a')).toBe('./a')
+    expect(renderPath(cwd + '-copy/a')).not.toBe('.-copy/a')
+    expect(renderPath(home() + '-copy')).toBe(home() + '-copy')
+    const spy = vi.spyOn(process, 'cwd').mockReturnValue(cwd + '/sub')
+    try {
+      expect(renderPath(cwd + '/sub/a')).toBe('./a')
+    } finally {
+      spy.mockRestore()
+    }
   })
 
   it('支持自定义类型标签', () => {
     expect(echo('custom-type', '自定义内容')).toBe('自定义内容')
     expect(logSpy).toHaveBeenCalled()
+  })
+
+  it('异步静默不会影响并发兄弟任务，先结束的回调不能恢复其他任务', async () => {
+    const gate = Promise.withResolvers<void>()
+    const waiting = echo.whisper(async () => {
+      await gate.promise
+      echo('still muted')
+      return echo.isSilent
+    })
+    const sibling = echo.freeze(async () => {
+      await Promise.resolve()
+      echo.resume()
+      return [echo.isFrozen, echo.isSilent]
+    })
+    echo('visible')
+    expect(await sibling).toEqual([true, true])
+    gate.resolve()
+    expect(await waiting).toBe(true)
+    expect(logSpy).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('visible'))
+    expect(echo.isSilent).toBe(false)
+  })
+
+  it('重叠的已启动 Promise 全部结束才恢复全局输出', async () => {
+    const first = Promise.withResolvers<void>()
+    const last = Promise.withResolvers<void>()
+    const one = echo.freeze(first.promise)
+    const two = echo.whisper(last.promise)
+    first.resolve()
+    await one
+    const during = echo.isSilent
+    last.resolve()
+    await two
+    expect(during).toBe(true)
+    expect(echo.isSilent).toBe(false)
+    expect(echo.isFrozen).toBe(false)
+  })
+
+  it('冻结范围内嵌套静默失败后仍保持冻结', async () => {
+    await echo.freeze(async () => {
+      await expect(
+        echo.whisper(async () => {
+          throw new Error('nested')
+        }),
+      ).rejects.toThrow('nested')
+      echo.resume()
+      expect(echo.isSilent).toBe(true)
+      expect(echo.isFrozen).toBe(true)
+    })
+    expect(echo.isSilent).toBe(false)
   })
 
   it('freeze/whisper支持Promise直接传入', async () => {

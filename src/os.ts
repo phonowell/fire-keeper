@@ -7,10 +7,10 @@
 const os = (): 'macos' | 'windows' | 'linux' | 'unknown' => {
   const { platform } = process
   if (typeof platform !== 'string') return 'unknown'
-  const p = platform.toLowerCase()
-  if (p.includes('darwin')) return 'macos'
-  if (p.includes('win')) return 'windows'
-  if (p.includes('linux')) return 'linux'
+  const [p] = platform.toLowerCase().split('-', 1)
+  if (p === 'darwin') return 'macos'
+  if (p === 'win32' || p === 'windows') return 'windows'
+  if (p === 'linux') return 'linux'
   return 'unknown'
 }
 

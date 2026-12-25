@@ -1,19 +1,17 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+
 import ansis from 'ansis'
 
 import home from './home.js'
 import root from './root.js'
 
-type CacheTime = [number, string]
+type State = { isFrozen: boolean; isSilent: boolean }
+type Operation<T> = Promise<T> | (() => Promise<T>)
 
-// variable
-
-const cacheTime: CacheTime = [0, '']
-const cacheType = new Map<string, string>()
-
-const escapeRegExp = (input: string) => input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-const regHome = new RegExp(`^${escapeRegExp(home())}`, 'g')
-const regRoot = new RegExp(`^${escapeRegExp(root())}`, 'g')
+const context = new AsyncLocalStorage<State>()
+const globalState: State = { isFrozen: false, isSilent: false }
+const state = () => context.getStore() ?? globalState
+const pending = { freeze: 0, whisper: 0 }
 
 const separator = `${ansis.gray('›')} `
 
@@ -26,7 +24,7 @@ const separator = `${ansis.gray('›')} `
  * echo('info', 'Starting process...')
  * echo('Hello world') // Uses default type
  */
-const echo = <T>(...args: [T] | [string, T]): T => {
+const log = <T>(...args: [T] | [string, T]): T => {
   const [type, message] = args.length === 1 ? ['default', args[0]] : args
 
   if (echo.isSilent) return message
@@ -38,36 +36,39 @@ const echo = <T>(...args: [T] | [string, T]): T => {
   return message
 }
 
-/**
- * Temporarily disable echo output while executing an async operation
- * @param callback - Async function or promise to execute silently
- * @returns Result of the callback execution
- * @example
- * ```typescript
- * // Using async function
- * await echo.freeze(async () => {
- *   const result = await heavyOperation()
- *   return result
- * })
- *
- * // Using promise directly
- * await echo.freeze(somePromise)
- * ```
- */
-const freeze = async <T>(callback: Promise<T> | (() => Promise<T>)): Promise<T> => {
-  const previousFrozen = echo.isFrozen
-  const previousSilent = echo.isSilent
+const echo = Object.defineProperties(log, {
+  isFrozen: {
+    get: () => pending.freeze > 0 || state().isFrozen,
+    set: (value: boolean) => {
+      state().isFrozen = value
+    },
+  },
+  isSilent: {
+    get: () => pending.freeze + pending.whisper > 0 || state().isSilent,
+    set: (value: boolean) => {
+      if (!echo.isFrozen) state().isSilent = value
+    },
+  },
+}) as typeof log & State
 
-  echo.isFrozen = true
-  echo.isSilent = true
+const silence = async <T>(mode: 'freeze' | 'whisper', operation: Operation<T>): Promise<T> => {
+  if (typeof operation === 'function') {
+    return context.run({ isSilent: true, isFrozen: mode === 'freeze' || echo.isFrozen }, operation)
+  }
 
+  pending[mode]++
   try {
-    return typeof callback === 'function' ? await callback() : await callback
+    return await operation
   } finally {
-    echo.isFrozen = previousFrozen
-    echo.isSilent = previousSilent
+    pending[mode]--
   }
 }
+
+/** Silence this async callback even if it calls resume. An already started promise mutes globally until settled. */
+const freeze = <T>(operation: Operation<T>) => silence('freeze', operation)
+
+/** Silence only this callback and its async descendants. Pass a callback for isolation from concurrent work. */
+const whisper = <T>(operation: Operation<T>) => silence('whisper', operation)
 
 const makeTime = (): string => {
   const date = new Date()
@@ -88,7 +89,6 @@ const makeTime = (): string => {
  * ```
  */
 const pause = (): void => {
-  if (echo.isFrozen) return
   echo.isSilent = true
 }
 
@@ -96,30 +96,28 @@ const render = (type: string, message: string): string =>
   [renderTime(), separator, renderType(type), renderContent(message)].join('')
 
 const renderContent = (input: string): string =>
-  renderPath(input)
-    // **xxx**
-    .replace(/\*\*.*?\*\*/g, (text) => ansis.magenta(text.slice(2, -2)))
+  renderPath(input).replace(/(?<![/\\])\*\*(.*?)\*\*(?![/\\*])/g, (_, text: string) =>
+    ansis.magenta(renderPath(text)),
+  )
 
-const renderPath = (input: string): string => input.replace(regRoot, '.').replace(regHome, '~')
-
-const renderTime = (): string => {
-  const ts = Math.floor(Date.now() / 1e3)
-  if (ts === cacheTime[0]) return cacheTime[1]
-
-  const result = `${ansis.gray(`[${makeTime()}]`)} `
-  cacheTime[0] = ts
-  cacheTime[1] = result
-  return result
+const renderPath = (input: string): string => {
+  const cwd = root()
+  const userHome = home()
+  if (input === cwd) return '.'
+  if (input === userHome) return '~'
+  const prefix = cwd.endsWith('/') ? cwd : cwd + '/'
+  if (input.startsWith(prefix)) return './' + input.slice(prefix.length)
+  if (input.startsWith(userHome + '/')) return '~' + input.slice(userHome.length)
+  return input
 }
 
-const renderType = (type: string): string => {
-  const key = type.trim().toLowerCase()
-  if (key === 'default') return ''
-  if (cacheType.has(key)) return cacheType.get(key) as string
+const renderTime = () => `${ansis.gray(`[${makeTime()}]`)} `
 
-  const content = ansis.cyan.underline(key) + ' '.repeat(Math.max(10 - key.length, 0))
-  cacheType.set(key, content)
-  return content
+const renderType = (type: string) => {
+  const key = type.trim().toLowerCase()
+  return key === 'default'
+    ? ''
+    : ansis.cyan.underline(key) + ' '.repeat(Math.max(10 - key.length, 0))
 }
 
 /**
@@ -132,43 +130,8 @@ const renderType = (type: string): string => {
  * ```
  */
 const resume = (): void => {
-  if (echo.isFrozen) return
   echo.isSilent = false
 }
 
-/**
- * Temporarily silence output for an async operation and automatically resume
- * Similar to freeze but uses pause/resume internally
- * @param callback - Async function or promise to execute silently
- * @returns Result of the callback execution
- * @example
- * ```typescript
- * const result = await echo.whisper(async () => {
- *   // These echo calls will be silent
- *   echo('Working...')
- *   await someOperation()
- *   echo('Done!')
- *   return 'success'
- * })
- * // Echo is automatically resumed after completion
- * ```
- */
-const whisper = async <T>(callback: Promise<T> | (() => Promise<T>)): Promise<T> => {
-  const previousSilent = echo.isSilent
-  pause()
-
-  try {
-    return typeof callback === 'function' ? await callback() : await callback
-  } finally {
-    echo.isSilent = previousSilent
-  }
-}
-
-echo.freeze = freeze
-echo.isFrozen = false
-echo.isSilent = false
-echo.pause = pause
-echo.resume = resume
-echo.whisper = whisper
 export { renderPath }
-export default echo
+export default Object.assign(echo, { freeze, pause, resume, whisper })

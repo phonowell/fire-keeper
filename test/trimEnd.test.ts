@@ -3,6 +3,13 @@ import { describe, expect, it } from 'vitest'
 import trimEnd from '../src/trimEnd.js'
 
 describe('trimEnd', () => {
+  it('按完整码点处理后缀，保留未命中的重复前缀', () => {
+    const text = 'x'.repeat(20000) + '!𐐁'
+    expect(trimEnd(text + '𐐀x𐐀', 'x𐐀')).toBe(text)
+    expect(trimEnd(text, 'x')).toBe(text)
+    expect(trimEnd('x𐐀', '\udc00')).toBe('x𐐀')
+  })
+
   it('应去除末尾空白字符', () => {
     expect(trimEnd('  hello  ')).toBe('  hello')
     expect(trimEnd('hello\t\n')).toBe('hello')
