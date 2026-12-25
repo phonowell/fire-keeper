@@ -36,11 +36,9 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
+      - name: Verify project
+        run: pnpm check
 
-      - name: Test
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
+      - name: Verify installed package
+        if: runner.os == 'Linux'
+        run: pnpm check:package

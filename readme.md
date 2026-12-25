@@ -1,58 +1,22 @@
 # Fire Keeper
 
-一个专注于自动化工作的 Node.js/TypeScript 工具箱。
-A Node.js/TypeScript toolkit focused on automation tasks.
-
-需要 Node.js ≥24，使用 ESM，提供 TypeScript 类型声明。
-
-## 安装 | Installation
-
-使用你喜欢的包管理器安装：
+Node.js 自动化工具箱，支持文件批处理、归档、监听和命令执行。需要 Node.js ≥24，使用 ESM，提供 TypeScript 声明。
 
 ```shell
-# pnpm
-pnpm i fire-keeper
-
-# npm
-npm i fire-keeper
-
-# yarn
-yarn add fire-keeper
+pnpm add fire-keeper
 ```
 
-## 快速开始 | Quick Start
+## 备份并打包
 
 ```typescript
-// 导入单个功能
 import backup from 'fire-keeper/backup'
-await backup('./data.txt') // 创建 data.txt.bak
+import { zip } from 'fire-keeper'
 
-// 或导入所有功能
-import * as fk from 'fire-keeper'
-await fk.copy('./src', './dist') // 复制整个目录到 ./dist/src
-await fk.remove('./temp') // 删除文件夹
+await backup('./config.json')
+await zip('./src/**/*.ts', './build', 'sources.zip')
 ```
 
-## 功能索引 | Function Index
-
-各模块的参数与示例见源码 JSDoc，npm 包内附自动生成的 `dist/api.md`。
-
-- 文件操作：`backup`、`recover`、`clean`、`copy`、`move`、`rename`、`remove`、`mkdir`、`download`、`zip`
-- 读写与查找：`glob`、`read`、`write`、`stat`、`isExist`、`isSame`、`watch`
-- 路径：`getName`、`getBasename`、`getDirname`、`getExtname`、`getFilename`、`normalizePath`、`home`、`root`
-- 命令行与执行：`argv`、`echo`、`prompt`、`wrapList`、`exec`、`run`、`runConcurrent`、`sleep`、`os`
-- 数据处理：`at`、`findIndex`、`flatten`、`toArray`、`toDate`、`trimEnd`
-
-## 常用示例 | Examples
-
-```typescript
-import { backup, copy, remove, zip } from 'fire-keeper'
-
-await remove('./dist')
-await copy('./src', './dist')
-await zip('./dist/**/*', './build', 'output.zip')
-await backup('./config.json', { concurrency: 3 })
-```
+## 批量读取并监听
 
 ```typescript
 import { glob, read, runConcurrent, watch } from 'fire-keeper'
@@ -60,37 +24,27 @@ import { glob, read, runConcurrent, watch } from 'fire-keeper'
 const files = await glob('./src/**/*.ts')
 await runConcurrent(
   5,
-  files.map((f) => () => read(f)),
+  files.map((f) => () => read(f, { literal: true })),
 )
 
 const unwatch = watch(files, (path) => console.log('changed:', path), { debounce: 300 })
 process.once('SIGINT', () => void unwatch())
 ```
 
-## 开发指南 | Development
+[模块清单与行为规格](https://github.com/phonowell/fire-keeper/blob/main/spec.md) 链接到各模块的验收用例。参数与示例见源码 JSDoc 和 npm 包内的 `dist/api.md`。
 
-| 命令         | 用途                                |
-| ------------ | ----------------------------------- |
-| `pnpm test`  | 串行运行测试                        |
-| `pnpm build` | 测试、生成入口、打包并生成 API 文档 |
-| `pnpm lint`  | 自动修复并格式化                    |
-| `pnpm task`  | 选择并运行任务                      |
+## 开发
 
-开发约定见 [AGENTS.md](./AGENTS.md)。
+使用项目指定的 pnpm 版本，执行 `pnpm install --frozen-lockfile` 安装依赖。修改行为先改规格，再补失败用例。修复已有契约可直接从回归测试开始。
 
-## 许可证 | License
+| 命令                 | 用途                                                                            |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `pnpm test`          | 运行测试并核对规格、源码和测试文件                                              |
+| `pnpm build`         | 测试通过后生成入口、打包、校验导出和声明、生成 API 文档                         |
+| `pnpm check`         | 本地全量检查，包含 lint、构建和类型检查                                         |
+| `pnpm check:package` | 构建后用独立目录安装并验证发布包，需要 sh 和包源访问，Linux CI 和发布前自动运行 |
+| `pnpm fmt`           | 格式化文件                                                                      |
+
+原 `pnpm task build` 改用 `pnpm build`。换行交给格式化工具处理，依赖按需使用 `pnpm update <包名>`。已移除交互任务菜单和单独的 JSDoc 折叠任务。
 
 [MIT License](./license.md)
-
-## 贡献 | Contributing
-
-欢迎提交 Issue 和 Pull Request！
-
-## 作者 | Author
-
-- [Mimiko Phonowell](https://github.com/phonowell)
-
-## 链接 | Links
-
-- [GitHub 仓库](https://github.com/phonowell/fire-keeper)
-- [NPM 包](https://www.npmjs.com/package/fire-keeper)

@@ -1,35 +1,14 @@
-# Dependencies
 /node_modules
-
-# Build & Test outputs
-*.tsbuildinfo
-.nyc_output
-/.cache
-/coverage
 /dist
-/stats.html
-__generated__
-junit.xml
-
-# TypeScript compiled outputs (tsx cache)
-/tasks/*.js
-/tasks/*.d.ts
-/test/*.js
-/test/*.d.ts
-vitest.config.js
-vitest.config.d.ts
-
-# Environment & Config
-!.env.example
+/temp
+/coverage
+*.tsbuildinfo
+*.log
 .env
 .env.*
-/.vscode
-.trae
-
-# System & Temp
-*.log
-*.temp
-*.tmp
+!.env.example
 .DS_Store
-/temp
+.vscode/
+.trae/
+.claude/settings.local.json
 nul

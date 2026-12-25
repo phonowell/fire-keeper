@@ -1,83 +1,40 @@
-import argv from './argv.js'
-import at from './at.js'
-import backup from './backup.js'
-import clean from './clean.js'
-import copy from './copy.js'
-import download from './download.js'
-import echo from './echo.js'
-import exec from './exec.js'
-import findIndex from './findIndex.js'
-import flatten from './flatten.js'
-import getBasename from './getBasename.js'
-import getDirname from './getDirname.js'
-import getExtname from './getExtname.js'
-import getFilename from './getFilename.js'
-import getName from './getName.js'
-import glob from './glob.js'
-import home from './home.js'
-import isExist from './isExist.js'
-import isSame from './isSame.js'
-import mkdir from './mkdir.js'
-import move from './move.js'
-import normalizePath from './normalizePath.js'
-import os from './os.js'
-import prompt from './prompt.js'
-import read from './read.js'
-import recover from './recover.js'
-import remove from './remove.js'
-import rename from './rename.js'
-import root from './root.js'
-import run from './run.js'
-import runConcurrent from './runConcurrent.js'
-import sleep from './sleep.js'
-import stat from './stat.js'
-import toArray from './toArray.js'
-import toDate from './toDate.js'
-import trimEnd from './trimEnd.js'
-import watch from './watch.js'
-import wrapList from './wrapList.js'
-import write from './write.js'
-import zip from './zip.js'
-
-export {
-  argv,
-  at,
-  backup,
-  clean,
-  copy,
-  download,
-  echo,
-  exec,
-  findIndex,
-  flatten,
-  getBasename,
-  getDirname,
-  getExtname,
-  getFilename,
-  getName,
-  glob,
-  home,
-  isExist,
-  isSame,
-  mkdir,
-  move,
-  normalizePath,
-  os,
-  prompt,
-  read,
-  recover,
-  remove,
-  rename,
-  root,
-  run,
-  runConcurrent,
-  sleep,
-  stat,
-  toArray,
-  toDate,
-  trimEnd,
-  watch,
-  wrapList,
-  write,
-  zip,
-}
+export { default as argv } from './argv.js'
+export { default as at } from './at.js'
+export { default as backup } from './backup.js'
+export { default as clean } from './clean.js'
+export { default as copy } from './copy.js'
+export { default as download } from './download.js'
+export { default as echo } from './echo.js'
+export { default as exec } from './exec.js'
+export { default as findIndex } from './findIndex.js'
+export { default as flatten } from './flatten.js'
+export { default as getBasename } from './getBasename.js'
+export { default as getDirname } from './getDirname.js'
+export { default as getExtname } from './getExtname.js'
+export { default as getFilename } from './getFilename.js'
+export { default as getName } from './getName.js'
+export { default as glob } from './glob.js'
+export { default as home } from './home.js'
+export { default as isExist } from './isExist.js'
+export { default as isSame } from './isSame.js'
+export { default as mkdir } from './mkdir.js'
+export { default as move } from './move.js'
+export { default as normalizePath } from './normalizePath.js'
+export { default as os } from './os.js'
+export { default as prompt } from './prompt.js'
+export { default as read } from './read.js'
+export { default as recover } from './recover.js'
+export { default as remove } from './remove.js'
+export { default as rename } from './rename.js'
+export { default as root } from './root.js'
+export { default as run } from './run.js'
+export { default as runConcurrent } from './runConcurrent.js'
+export { default as sleep } from './sleep.js'
+export { default as stat } from './stat.js'
+export { default as toArray } from './toArray.js'
+export { default as toDate } from './toDate.js'
+export { default as trimEnd } from './trimEnd.js'
+export { default as watch } from './watch.js'
+export { default as wrapList } from './wrapList.js'
+export { default as write } from './write.js'
+export { default as zip } from './zip.js'

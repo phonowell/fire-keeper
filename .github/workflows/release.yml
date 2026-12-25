@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,6 +14,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Verify release tag
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
@@ -31,35 +33,31 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
+      - name: Verify project
+        run: pnpm check
 
-      - name: Test
-        run: pnpm test
-
-      - name: Build
-        run: pnpm build
+      - name: Verify installed package
+        run: pnpm check:package
 
       - name: Publish to npm
         run: |
           version=$(node -p "require('./package.json').version")
-          if npm view "fire-keeper@${version}" version >/dev/null 2>&1; then
+          versions=$(npm view fire-keeper versions --json)
+          published=$(node -e '
+            const list = JSON.parse(require("node:fs").readFileSync(0, "utf8"))
+            if (!Array.isArray(list) || !list.length || list.some(v => typeof v !== "string")) {
+              throw new Error("Invalid npm version list")
+            }
+            console.log(list.includes(process.argv[1]))
+          ' "$version" <<< "$versions")
+          if [ "$published" = true ]; then
             echo "fire-keeper@${version} already published, skipping"
           else
             npm publish --access public --provenance
           fi
 
-      - name: Resolve tag name
-        id: tag
-        run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.tag.outputs.name }}
+          tag_name: ${{ github.ref_name }}
           generate_release_notes: true
