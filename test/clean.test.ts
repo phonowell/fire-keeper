@@ -1,3 +1,6 @@
+import { symlink } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import clean from '../src/clean.js'
@@ -16,6 +19,26 @@ describe('clean', () => {
 
   afterEach(async () => {
     await remove(TEMP_DIR)
+  })
+
+  it('递归处理目录时保留排除的后代', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/sub/keep.txt', 'keep')
+    await write(tree + '/sub/drop.txt', 'drop')
+    const patterns = [tree, '!' + tree + '/**/keep.txt']
+    await clean(patterns)
+    expect(await isExist(tree + '/sub/keep.txt')).toBe(true)
+    expect(await isExist(tree + '/sub/drop.txt')).toBe(false)
+  })
+
+  it('父目录是链接时保留链接和实际目录', async () => {
+    const folder = TEMP_DIR + '/real'
+    const alias = TEMP_DIR + '/alias'
+    await write(folder + '/x', 'data')
+    await symlink(resolve(folder), alias, 'junction')
+    await clean(alias + '/x')
+    expect(await isExist(alias)).toBe(true)
+    expect(await isExist(folder + '/x')).toBe(false)
   })
 
   it('应删除单个文件及空父目录', async () => {
@@ -62,6 +85,21 @@ describe('clean', () => {
 
     expect(await isExist(dir1)).toBe(false)
     expect(await isExist(dir2)).toBe(false)
+  })
+
+  it('未匹配的空子目录也必须保留', async () => {
+    const sibling = `${TEMP_DIR}/empty`
+    await mkdir(sibling)
+    await write(`${TEMP_DIR}/a.txt`, 'a')
+    await clean(`${TEMP_DIR}/*.txt`)
+    expect(await isExist(sibling)).toBe(true)
+  })
+
+  it('内外两层父目录均匹配时先清理深层', async () => {
+    const files = [`${TEMP_DIR}/a.txt`, `${TEMP_DIR}/nested/b.txt`]
+    for (const file of files) await write(file, 'content')
+    await clean(files)
+    expect(await isExist(TEMP_DIR)).toBe(false)
   })
 
   it('无匹配文件时应无异常且目录不变', async () => {

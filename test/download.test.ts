@@ -1,3 +1,5 @@
+import { readdir, readFile, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -56,6 +58,38 @@ describe('download', () => {
     await remove(TEMP_DIR)
   })
 
+  it('日志仅包含保存位置，不暴露签名参数', async () => {
+    stubFetch([1])
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+    try {
+      await download('https://example.org/a.txt?token=private#fragment', TEMP_DIR)
+      const output = log.mock.calls.flat().join(' ')
+      expect(output).toContain('a.txt')
+      expect(output).not.toContain('private')
+    } finally {
+      log.mockRestore()
+    }
+  })
+
+  it('拒绝路径作为文件名，不发出请求', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    for (const name of ['../escape', '..\\escape', '..', '.', 'C:file', 'sub/file'])
+      await expect(download('https://example.org/test', TEMP_DIR, name)).rejects.toThrow(/filename/)
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('HTTP 失败释放未消费的响应流', async () => {
+    const cancel = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(new ReadableStream({ cancel }), { status: 503, statusText: 'Unavailable' }),
+    )
+    await expect(download('https://example.org/test', TEMP_DIR)).rejects.toThrow('Unavailable')
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
   it('正常下载文件', async () => {
     const data = [1, 2, 3]
     stubFetch(data)
@@ -105,7 +139,7 @@ describe('download', () => {
 
   it('目录为绝对路径', async () => {
     stubFetch([14, 15])
-    const absDir = `${TEMP_DIR}/abs`
+    const absDir = resolve(TEMP_DIR, 'abs')
     await mkdir(absDir)
     await download('http://test.com/abs.txt', absDir)
     const buf = await read(`${absDir}/abs.txt`)
@@ -167,6 +201,27 @@ describe('download', () => {
 
     expect(arrayBuffer).not.toHaveBeenCalled()
     expect(toArr(await read(`${TEMP_DIR}/stream.txt`))).toEqual([1, 2, 3])
+  })
+
+  it('下载中断保留旧文件并清理临时输出', async () => {
+    const output = `${TEMP_DIR}/file.txt`
+    await writeFile(output, 'old')
+    const body = Readable.from(
+      (async function* () {
+        yield Buffer.from('partial')
+        throw new Error('interrupted')
+      })(),
+    )
+    vi.stubGlobal('fetch', async () => ({ ok: true, body }))
+    await expect(download('https://example.org/file.txt', TEMP_DIR)).rejects.toThrow('interrupted')
+    expect(await readFile(output, 'utf8')).toBe('old')
+    expect(await readdir(TEMP_DIR)).toEqual(['file.txt'])
+  })
+
+  it('推断文件名时忽略查询参数和片段', async () => {
+    stubFetch([65])
+    await download('https://example.org/file.txt?path=/other#part', TEMP_DIR)
+    expect(await readdir(TEMP_DIR)).toEqual(['file.txt'])
   })
 
   it('同名文件覆盖', async () => {

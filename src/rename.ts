@@ -1,8 +1,9 @@
-import fse from 'fs-extra'
+import { rename as renamePath } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 
 import echo from './echo.js'
-import getDirname from './getDirname.js'
-import normalizePath from './normalizePath.js'
+import assertFilename from './internal/assertFilename.js'
+import literalPath from './internal/literalPath.js'
 
 type Options = {
   echo?: boolean
@@ -22,10 +23,9 @@ const rename = async (
   target: string,
   { echo: shouldEcho = true }: Options = {},
 ) => {
-  const src = normalizePath(source)
-  const destPath = `${getDirname(src)}/${target}`
-
-  await fse.move(src, destPath, { overwrite: true })
+  assertFilename(target, 'rename')
+  const src = literalPath(source)
+  await renamePath(src, join(dirname(src), target))
 
   if (shouldEcho) echo('rename', `renamed **${source}** as **${target}**`)
 }

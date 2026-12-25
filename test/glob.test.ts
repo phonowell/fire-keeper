@@ -1,3 +1,5 @@
+import { unlink } from 'node:fs/promises'
+
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import glob from '../src/glob.js'
@@ -24,6 +26,34 @@ const cleanupTemp = async () => {
 describe('glob', () => {
   beforeAll(setupTemp)
   afterAll(cleanupTemp)
+
+  it.each(['part[1]', 'part{1,2}', 'part[1][2]'])(
+    '以括号结尾的文件 %s 可单独匹配并参与排除',
+    async (name) => {
+      const file = TEMP_DIR + '/' + name
+      const neighbor = TEMP_DIR + '/part1'
+      await write(file, 'wanted')
+      await write(neighbor, 'other')
+      try {
+        for (const literal of [true, false]) {
+          const found = await glob(file, { literal })
+          expect(found.map((path) => path.split('/').at(-1))).toEqual([name])
+        }
+        const withoutNeighbor = await glob([file, neighbor, '!' + neighbor])
+        expect(withoutNeighbor.map((path) => path.split('/').at(-1))).toEqual([name])
+      } finally {
+        await unlink(file)
+        await unlink(neighbor)
+      }
+    },
+  )
+
+  it('相对 ignore 可排除绝对化的结果', async () => {
+    const selected = await glob(TEMP_DIR + '/subdir2/*', {
+      ignore: [TEMP_DIR + '/subdir2/file2.ts'],
+    })
+    expect(selected.map((path) => path.split('/').at(-1))).toEqual(['file3.js'])
+  })
 
   it('基本模式匹配', async () => {
     const result = await glob('src/*.ts')
@@ -95,5 +125,30 @@ describe('glob', () => {
   it('空结果也能直接复用', async () => {
     const empty = await glob([])
     expect(await glob(empty)).toBe(empty)
+  })
+
+  it.each(['part[1]', 'part{1,2}', 'part(1)'])(
+    '现存的 %s 目录按字面匹配，目录内仍可使用通配符',
+    async (name) => {
+      const group = TEMP_DIR + '/' + name
+      await write(group + '/x.txt', 'wanted')
+      await write(TEMP_DIR + '/part1/x.txt', 'other')
+      const found = await glob(group + '/*.txt')
+      expect(found.map((p) => p.split('/').at(-2))).toEqual([name])
+    },
+  )
+
+  it('非字面模式仍支持字符组和花括号，显式字面模式不匹配同名候选', async () => {
+    for (const pattern of ['file[12].ts', 'file{1,2}.ts']) {
+      const input = TEMP_DIR + '/subdir/' + pattern
+      expect(await glob(input)).toHaveLength(1)
+      expect(await glob(input, { literal: true })).toHaveLength(0)
+    }
+  })
+
+  it('不允许对象混入缓存路径', async () => {
+    for (const options of [{ stats: true }, { objectMode: true }]) {
+      await expect(glob(TEMP_DIR + '/*', options as never)).rejects.toThrow(TypeError)
+    }
   })
 })

@@ -17,6 +17,12 @@ describe('stat - 基础功能测试', () => {
     await remove(TEMP_DIR)
   })
 
+  it('字面查询不匹配相邻文件', async () => {
+    await write(tempFile('p1.txt'), 'neighbor')
+    expect(await stat(tempFile('p[1].txt'), { literal: true })).toBeNull()
+    expect((await stat(tempFile('p[1].txt')))?.isFile()).toBe(true)
+  })
+
   it('应能检测文件是否存在并返回状态', async () => {
     const filePath = tempFile('simple.txt')
     const result1 = await stat(filePath)

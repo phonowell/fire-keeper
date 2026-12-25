@@ -1,7 +1,9 @@
-import fse from 'fs-extra'
+import fs from 'node:fs/promises'
 
 import echo from './echo.js'
 import glob from './glob.js'
+import { exclusions } from './internal/sources.js'
+import { checkRoots, snapshotTree } from './internal/tree.js'
 import runConcurrent from './runConcurrent.js'
 import wrapList from './wrapList.js'
 
@@ -28,17 +30,22 @@ const remove = async (
   })
 
   if (!targets.length) {
-    if (shouldEcho) echo('remove', `no files found matching **${wrapList(source)}**`)
+    if (shouldEcho) echo('remove', `no files found matching ${wrapList(source)}`)
 
     return
   }
 
-  await runConcurrent(
-    concurrency,
-    targets.map((src) => () => fse.remove(src)),
-  )
+  checkRoots(targets)
+  if (exclusions.has(targets)) {
+    const tree = await snapshotTree(targets, concurrency)
+    await tree.remove()
+  } else
+    await runConcurrent(
+      concurrency,
+      targets.map((src) => () => fs.rm(src, { recursive: true, force: true })),
+    )
 
-  if (shouldEcho) echo('remove', `removed **${wrapList(source)}**`)
+  if (shouldEcho) echo('remove', `removed ${wrapList(source)}`)
 }
 
 export default remove

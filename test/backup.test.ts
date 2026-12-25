@@ -1,6 +1,10 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import fs, { writeFile, readFile, readdir, symlink } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import backup from '../src/backup.js'
+import glob from '../src/glob.js'
 import isExist from '../src/isExist.js'
 import mkdir from '../src/mkdir.js'
 import read from '../src/read.js'
@@ -17,6 +21,48 @@ describe('backup', () => {
 
   afterAll(async () => {
     await remove(TEMP_DIR)
+  })
+
+  it('递归备份不通过目录链接写到外部', async () => {
+    const root = TEMP_DIR + '/tree'
+    const external = TEMP_DIR + '/outside'
+    await write(root + '/local.txt', 'local')
+    await write(external + '/remote.txt', 'outside')
+    await symlink(resolve(external), root + '/link', 'junction')
+    await backup(root + '/**/*.txt')
+    expect(await isExist(root + '/local.txt.bak')).toBe(true)
+    expect(await isExist(external + '/remote.txt.bak')).toBe(false)
+  })
+
+  it('已列出的目录不能被整目录备份', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/hidden.txt', 'data')
+    await backup(await glob(tree, { onlyFiles: false }))
+    expect(await isExist(tree + '.bak')).toBe(false)
+  })
+
+  it('字面备份缺失时不匹配相邻文件', async () => {
+    await write(TEMP_DIR + '/a1.txt', 'neighbor')
+    await backup(TEMP_DIR + '/a[1].txt', { literal: true })
+    expect(await isExist(TEMP_DIR + '/a1.txt.bak')).toBe(false)
+  })
+
+  it('复制中断保留上一次完整备份', async () => {
+    const file = TEMP_DIR + '/config.txt'
+    await write(file, 'next')
+    await write(file + '.bak', 'previous')
+    const failing = vi.spyOn(fs, 'copyFile').mockImplementationOnce(async (_src, dest) => {
+      await writeFile(dest, 'partial')
+      throw new Error('copy interrupted')
+    })
+    try {
+      await expect(backup(file)).rejects.toThrow()
+      expect(failing).toHaveBeenCalledOnce()
+      expect(await readFile(file + '.bak', 'utf8')).toBe('previous')
+      expect((await readdir(TEMP_DIR)).sort()).toEqual(['config.txt', 'config.txt.bak'])
+    } finally {
+      failing.mockRestore()
+    }
   })
 
   it('创建单个文件的备份', async () => {
@@ -96,5 +142,16 @@ describe('backup', () => {
     }
     await backup(files, { concurrency: 3 })
     for (const file of files) expect(await isExist(`${file}.bak`)).toBe(true)
+  })
+
+  it('备份也是输入时保留两个版本', async () => {
+    const src = TEMP_DIR + '/a.txt'
+    await write(src, 'new')
+    await write(src + '.bak', 'old')
+    await expect(backup([src, src + '.bak'], { concurrency: 1 })).rejects.toThrow(
+      'overlaps a source',
+    )
+    expect(await read(src + '.bak')).toBe('old')
+    expect(await isExist(src + '.bak.bak')).toBe(false)
   })
 })

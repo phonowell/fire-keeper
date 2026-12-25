@@ -53,4 +53,16 @@ describe('root', () => {
     spyCwd.mockReturnValue('/Users/te|st/project')
     expect(() => root()).toThrow('Invalid path: contains forbidden characters')
   })
+
+  it('保留 UNC 共享根和子目录', () => {
+    spyCwd = vi.spyOn(process, 'cwd').mockReturnValue('//files/share/folder')
+    expect(root()).toBe('//files/share/folder')
+    spyCwd.mockReturnValue('//files/share')
+    expect(root()).toBe('//files/share/')
+  })
+
+  it('普通相对路径也无效', () => {
+    spyCwd = vi.spyOn(process, 'cwd').mockReturnValue('relative/path')
+    expect(() => root()).toThrow()
+  })
 })

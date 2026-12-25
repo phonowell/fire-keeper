@@ -52,24 +52,41 @@ describe('rename - 真实文件系统测试', () => {
     await expect(rename(tempFile('notexist.txt'), 'renamed.txt')).rejects.toThrow()
   })
 
-  it('重命名到已存在的目标在某些情况下可能覆盖', async () => {
-    const srcFile = tempFile('source.txt')
-    const targetFile = tempFile('target.txt')
-
-    await write(srcFile, 'source')
-    await write(targetFile, 'target')
-
-    // 删除冗余注释，简化测试用例说明。
-    try {
-      await rename(srcFile, 'target.txt')
-      // 如果成功，验证源文件不存在，目标文件内容是源文件的内容
-      expect(await isExist(srcFile)).toBe(false)
-      expect(await read(targetFile)).toBe('source')
-    } catch (error) {
-      // 如果抛出错误也是可接受的行为
-      expect(error).toBeDefined()
-    }
+  it('同名文件替换后只保留源内容', async () => {
+    const src = tempFile('a.txt')
+    await write(src, 'new')
+    await write(tempFile('b.txt'), 'old')
+    await rename(src, 'b.txt')
+    expect(await isExist(src)).toBe(false)
+    expect(await read(tempFile('b.txt'))).toBe('new')
   })
+
+  it('文件不能覆盖非空目录', async () => {
+    const src = tempFile('a.txt')
+    await write(src, 'source')
+    await write(tempFile('dst/keep.txt'), 'keep')
+    await expect(rename(src, 'dst')).rejects.toThrow()
+    expect(await read(tempFile('dst/keep.txt'))).toBe('keep')
+    expect(await read(src)).toBe('source')
+  })
+
+  it('重命名目录不递归清空已有目录', async () => {
+    await write(tempFile('src/a.txt'), 'source')
+    await write(tempFile('dst/b.txt'), 'existing')
+    await expect(rename(tempFile('src'), 'dst')).rejects.toThrow()
+    expect(await read(tempFile('dst/b.txt'))).toBe('existing')
+    expect(await read(tempFile('src/a.txt'))).toBe('source')
+  })
+
+  it.each(['', '.', '..', '../sibling.txt', 'nested/file', 'nested\\file'])(
+    '拒绝路径 %s',
+    async (name) => {
+      const src = tempFile('sub/a.txt')
+      await write(src, 'source')
+      await expect(rename(src, name)).rejects.toThrow(TypeError)
+      expect(await read(src)).toBe('source')
+    },
+  )
 
   it('重命名包含特殊字符的文件', async () => {
     const srcFile = tempFile('测试文件.txt')

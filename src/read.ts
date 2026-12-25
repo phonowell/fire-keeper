@@ -1,6 +1,5 @@
 import { isUtf8 } from 'node:buffer'
-
-import fse from 'fs-extra'
+import { readFile } from 'node:fs/promises'
 
 import echo from './echo.js'
 import getExtname from './getExtname.js'
@@ -10,20 +9,23 @@ type ItemExtObject = '.json' | '.yaml' | '.yml'
 
 type ItemExtString = (typeof EXTNAMES)[number]
 
-type Options = {
+type Options<R extends boolean = boolean> = {
+  literal?: boolean
   echo?: boolean
-  raw?: boolean
+  raw?: R
 }
 
-type Result<T, S extends string, R extends boolean> = T extends undefined
-  ? R extends true
-    ? Buffer
-    : S extends `${string}${ItemExtString}`
+type Result<T, S extends string, R extends boolean> = R extends true
+  ? Buffer
+  : T extends undefined
+    ? S extends `${string}${ItemExtString}`
       ? string
-      : S extends `${string}${ItemExtObject}`
-        ? Record<string, unknown>
-        : Buffer
-  : T
+      : string extends S
+        ? unknown
+        : S extends `${string}${ItemExtObject}`
+          ? unknown
+          : string | Buffer
+    : T
 
 const EXTNAMES = [
   '.coffee',
@@ -40,13 +42,9 @@ const EXTNAMES = [
   '.xml',
 ] as const
 
-const SNIFF_BYTES = 8000
-
 const isBinary = (content: Buffer): boolean => {
-  const sample = content.subarray(0, SNIFF_BYTES)
-  if (!isUtf8(sample)) return true
-
-  for (const byte of sample)
+  if (!isUtf8(content)) return true
+  for (const byte of content)
     if (byte <= 8 || (byte >= 14 && byte <= 26) || byte === 127) return true
 
   return false
@@ -59,43 +57,46 @@ const isBinary = (content: Buffer): boolean => {
  * @template R - Whether to return raw buffer (true) or parsed content (false)
  * @param {S} source - Path to file to read
  * @param {Object} [options] - Read options
+ * @param {boolean} [options.literal=false] - Disable pattern matching
  * @param {boolean} [options.raw=false] - Return raw buffer instead of parsed content
  * @param {boolean} [options.echo] - Silence log output
  * @returns {Promise<Result<T, S, R> | undefined>} Parsed content based on file extension:
- * text→string, json/yaml→object, raw→Buffer, non-existent→undefined
+ * Text returns a string. JSON and YAML can contain any value. Raw reads return a Buffer.
  */
-const read = async <T = undefined, S extends string = string, R extends boolean = false>(
+function read<_T = undefined>(
+  source: string,
+  options: Options<true> & { raw: true },
+): Promise<Buffer | undefined>
+function read<T = undefined, S extends string = string, R extends boolean = false>(
   source: S,
-  options?: Options,
-): Promise<Result<T, S, R> | undefined> => {
+  options?: Options<R>,
+): Promise<Result<T, S, R> | undefined>
+async function read(source: string, options?: Options): Promise<unknown> {
   const shouldEcho = options?.echo ?? true
-  const [src] = await glob(source, { onlyFiles: true })
+  const [src] = await glob(source, { onlyFiles: true, literal: options?.literal })
   if (!src) {
-    if (shouldEcho) echo('read', `**${source}** not existed`)
+    if (shouldEcho) echo('read', `**${source}** not found`)
 
     return undefined
   }
 
-  const content = await fse.readFile(src)
+  const content = await readFile(src)
   if (shouldEcho) echo('read', `read **${source}**`)
 
-  if (options?.raw) return content as Result<T, S, R>
+  if (options?.raw) return content
 
   const extname = getExtname(src)
 
-  if (EXTNAMES.includes(extname as ItemExtString)) return String(content) as Result<T, S, R>
+  if (EXTNAMES.includes(extname as ItemExtString)) return String(content)
 
-  if (extname === '.json') return JSON.parse(String(content)) as Result<T, S, R>
+  if (extname === '.json') return JSON.parse(String(content))
 
   if (['.yaml', '.yml'].includes(extname)) {
     const { load } = await import('js-yaml')
-    return load(content.toString()) as Result<T, S, R>
+    return load(content.toString())
   }
 
-  // 未知扩展名：嗅探内容，二进制返回 Buffer，文本返回 string
-  if (isBinary(content)) return content as Result<T, S, R>
-
-  return String(content) as Result<T, S, R>
+  return isBinary(content) ? content : content.toString()
 }
 
 export default read

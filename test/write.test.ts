@@ -1,3 +1,6 @@
+import { link, readFile, readdir, stat as fileStat, symlink, lstat } from 'node:fs/promises'
+import { resolve } from 'node:path'
+
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import isExist from '../src/isExist.js'
@@ -83,7 +86,7 @@ describe('write - 基础功能测试', () => {
     expect(await read(filePath)).toBe(content)
   })
 
-  it('应将 fse 选项透传（encoding 生效）', async () => {
+  it('透传 Node 写入选项中的 base64 编码', async () => {
     const filePath = tempFile('encoding-passthrough.txt')
 
     await write(filePath, 'aGk=', { encoding: 'base64' })
@@ -154,15 +157,57 @@ describe('write - 基础功能测试', () => {
     }
   })
 
-  it('应能处理并发写入同一文件', async () => {
-    const filePath = tempFile('concurrent_same.txt')
-    const promises = Array.from({ length: 3 }, (_, i) => write(filePath, `content ${i}`))
+  it('不同长度的并发写入只留下完整的单次结果', async () => {
+    const file = tempFile('race.bin')
+    const inputs = [
+      Buffer.alloc(3 * 1024 * 1024, 42),
+      Buffer.alloc(13001, 22),
+      Buffer.alloc(1024 * 1024 + 1, 3),
+    ]
+    await Promise.all(inputs.map((data) => write(file, data)))
+    const result = await readFile(file)
+    expect(inputs.some((data) => data.equals(result))).toBe(true)
+    expect(await readdir(TEMP_DIR)).toEqual(['race.bin'])
+  })
 
-    await Promise.all(promises)
+  it('覆盖保留原文件权限，追加和独占创建仍遵守 flag', async () => {
+    const file = tempFile('mode.txt')
+    await write(file, 'before', { mode: 0o600 })
+    const mode = (await fileStat(file)).mode
+    await write(file, 'new', { mode: 0o666 })
+    expect((await fileStat(file)).mode).toBe(mode)
+    await write(file, '+tail', { flag: 'a' })
+    await expect(write(file, 'bad', { flag: 'wx' })).rejects.toMatchObject({ code: 'EEXIST' })
+    expect(await readFile(file, 'utf8')).toBe('new+tail')
+  })
 
-    expect(await isExist(filePath)).toBe(true)
-    const finalContent = await read(filePath)
-    expect(finalContent).toMatch(/^content \d$/)
+  it('硬链接继续指向同一份数据', async () => {
+    const file = tempFile('a.txt')
+    const other = tempFile('b.txt')
+    await write(file, 'before')
+    await link(file, other)
+    await write(file, 'after')
+    expect(await readFile(other, 'utf8')).toBe('after')
+  })
+
+  it.skipIf(process.platform === 'win32')('通过文件链接写入时保留链接', async () => {
+    const file = tempFile('a.txt')
+    const other = tempFile('b.txt')
+    await write(file, 'before')
+    await symlink(resolve(file), other)
+    await write(other, 'after')
+    expect((await lstat(other)).isSymbolicLink()).toBe(true)
+    expect(await readFile(file, 'utf8')).toBe('after')
+  })
+
+  it('已取消的写入保留旧文件且无临时残留', async () => {
+    const file = tempFile('before.txt')
+    await write(file, 'old')
+    await expect(write(file, 'new', { signal: AbortSignal.abort() })).rejects.toMatchObject({
+      name: 'AbortError',
+    })
+    expect(await readFile(file, 'utf8')).toBe('old')
+    expect(await readdir(TEMP_DIR)).toEqual(['before.txt'])
   })
 
   it('应能写入空内容', async () => {
@@ -181,8 +226,7 @@ describe('write - 基础功能测试', () => {
     await write(filePath, content)
 
     expect(await isExist(filePath)).toBe(true)
-    // 注意：由于 glob 限制，特殊字符文件名可能无法通过 read 函数读取
-    // 这是已知限制，在实际使用中建议避免特殊字符文件名
+    expect(await read(filePath)).toBe(content)
   })
 
   it('保留 Blob 和 DataView 切片的字节范围', async () => {

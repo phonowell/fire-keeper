@@ -1,8 +1,10 @@
-import { watch as w } from 'chokidar'
+import { watch as watchPaths } from 'chokidar'
+import fg from 'fast-glob'
 
 import echo from './echo.js'
 import glob from './glob.js'
-import normalizePath from './normalizePath.js'
+import literalPath from './internal/literalPath.js'
+import { listFilters, isListed, expandFiles, prepareSources } from './internal/sources.js'
 import toArray from './toArray.js'
 
 type Options = {
@@ -10,20 +12,8 @@ type Options = {
   echo?: boolean
 }
 
-const EVENTS = ['change'] as const
-
-const GLOB_CHARS = /[*?{[!]/
-
-const debounce = <T extends unknown[]>(fn: (...args: T) => void, delay: number) => {
-  let timer: NodeJS.Timeout | undefined
-  return (...args: T) => {
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(() => fn(...args), delay)
-  }
-}
-
 /**
- * Watch files/directories for changes with debounced callback
+ * Watch files and directories without following symlinks, with a debounced callback
  * @param listSource - Paths to watch; glob patterns are resolved once at start
  * @param callback - Function called on changes with normalized path
  * @param options - { debounce?, echo? }
@@ -37,38 +27,56 @@ const watch = (
   callback: (path: string) => void,
   { debounce: debounceMs = 1e3, echo: shouldEcho = true }: Options = {},
 ) => {
-  const cb = debounceMs > 0 ? debounce(callback, debounceMs) : callback
+  let closed = false
+  let timer: NodeJS.Timeout | undefined
 
+  const inputs = toArray(listSource).filter(Boolean)
+  const listed = isListed(listSource)
+  const filters = listFilters(listSource)
+  const hasExclusions = filters || (!listed && inputs.some((path) => path.startsWith('!')))
   const literals: string[] = []
   const patterns: string[] = []
-  for (const item of toArray(listSource)) {
-    if (typeof item !== 'string' || !item || item.startsWith('!')) continue
-    ;(GLOB_CHARS.test(item) ? patterns : literals).push(item)
+  for (const path of inputs) {
+    if (hasExclusions || (!listed && fg.isDynamicPattern(path))) patterns.push(path)
+    else literals.push(literalPath(path))
   }
 
-  const watcher = w(literals)
+  const watcher = watchPaths(literals, { followSymlinks: false })
 
   if (patterns.length) {
-    glob(patterns, { onlyFiles: false })
-      .then((list) => watcher.add(list))
+    const matches = hasExclusions
+      ? prepareSources(listSource).then((items) => expandFiles(items, filters))
+      : glob(patterns, { onlyFiles: false, followSymbolicLinks: false })
+    matches
+      .then((list) => {
+        if (!closed) watcher.add(list)
+      })
       .catch((error: Error) => {
-        if (shouldEcho) echo('watch', `Error resolving watch patterns: ${error.message}`)
+        if (!closed && shouldEcho) echo('watch', `Error resolving watch patterns: ${error.message}`)
       })
   }
 
   watcher.on('error', (error) => {
-    if (shouldEcho) {
-      echo('watch', `Error watching files: ${(error as unknown as Error).message}`)
-    }
+    if (!closed && shouldEcho)
+      echo(
+        'watch',
+        `Error watching files: ${error instanceof Error ? error.message : String(error)}`,
+      )
   })
 
-  EVENTS.forEach((event) => {
-    watcher.on(event, (path: string) => {
-      cb(normalizePath(path))
-    })
+  watcher.on('change', (path) => {
+    if (closed) return
+    const normalized = literalPath(path)
+    if (debounceMs <= 0) return callback(normalized)
+    clearTimeout(timer)
+    timer = setTimeout(() => callback(normalized), debounceMs)
   })
 
-  return () => watcher.close()
+  return () => {
+    closed = true
+    clearTimeout(timer)
+    return watcher.close()
+  }
 }
 
 export default watch

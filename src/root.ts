@@ -1,3 +1,7 @@
+import { win32 } from 'node:path'
+
+import normalizeAbsolute from './internal/normalizeAbsolute.js'
+
 /**
  * Get normalized absolute path of current working directory
  * @returns Normalized CWD path with forward slashes
@@ -10,26 +14,10 @@ const root = () => {
 
   const path = cwd.replace(/\\/g, '/')
 
-  // Special case for root path
-  if (path === '/') return path
-
-  const parts = path.split('/').filter(Boolean)
-
-  if (parts.length < 1) throw new Error('Invalid path: path is empty')
-  if (parts.some((p) => /[<>"|?*]/.test(p)))
-    throw new Error('Invalid path: contains forbidden characters')
-  if (parts.some((p) => p === '.' || p === '..'))
+  if (/[<>"|?*]/.test(path)) throw new Error('Invalid path: contains forbidden characters')
+  if (!win32.isAbsolute(path) || path.split('/').some((part) => part === '.' || part === '..'))
     throw new Error('Invalid path: contains relative path components')
-
-  const firstPart = parts.at(0)
-  const isWindowsDrivePath = parts.length > 0 && firstPart?.match(/^[A-Za-z]:$/)
-
-  if (isWindowsDrivePath) {
-    return parts.length === 1 ? `${firstPart}/` : `${firstPart}/${parts.slice(1).join('/')}`
-  }
-
-  // Unix path handling - preserve leading slash if original path was absolute
-  return cwd.startsWith('/') ? `/${parts.join('/')}` : parts.join('/')
+  return normalizeAbsolute(path)
 }
 
 export default root

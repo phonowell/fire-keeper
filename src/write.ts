@@ -1,15 +1,20 @@
-import fse from 'fs-extra'
+import { constants } from 'node:fs'
+import type { WriteFileOptions } from 'node:fs'
+import { access, mkdir, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 
 import echo from './echo.js'
-import normalizePath from './normalizePath.js'
+import literalPath from './internal/literalPath.js'
+import replaceFile, { inspectFile } from './internal/replaceFile.js'
 import wrapList from './wrapList.js'
 
-type Options = Extract<fse.WriteFileOptions, object> & {
+type Options = Extract<WriteFileOptions, object> & {
   echo?: boolean
 }
 
 /**
  * Write content to file with automatic type handling and path creation
+ * Default overwrites replace single-link regular files after writing. Links and custom flags write in place.
  * @param source - File path (directories created if needed)
  * @param content - Content (string, Buffer, Blob, objects auto-stringified)
  * @param options - Encoding string or file writing options (encoding, mode, flag, echo). Null uses defaults
@@ -28,10 +33,22 @@ const write = async (
 
   const opts: Options =
     typeof options === 'object' && options !== null ? options : { encoding: options }
-  const { echo: shouldEcho = true, ...fseOptions } = opts
+  const { echo: shouldEcho = true, ...fileOptions } = opts
 
-  await fse.outputFile(normalizePath(source), await serialize(content), fseOptions)
-  if (shouldEcho) echo('write', `wrote **${wrapList(source)}**`)
+  const file = literalPath(source)
+  const data = await serialize(content)
+  const current = await inspectFile(file)
+  if (
+    (opts.flag !== undefined && opts.flag !== 'w') ||
+    (current && (!current.isFile() || current.nlink > 1))
+  ) {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, data, fileOptions)
+  } else {
+    if (current) await access(file, constants.W_OK)
+    await replaceFile(file, (tmp) => writeFile(tmp, data, fileOptions), current?.mode, opts.signal)
+  }
+  if (shouldEcho) echo('write', `wrote ${wrapList(source)}`)
 }
 
 const serialize = async (content: unknown): Promise<string | Uint8Array> => {

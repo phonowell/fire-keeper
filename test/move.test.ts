@@ -1,7 +1,7 @@
-import { symlink } from 'node:fs/promises'
+import fs, { symlink, readlink } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import isExist from '../src/isExist.js'
 import mkdir from '../src/mkdir.js'
@@ -31,6 +31,85 @@ describe('move', () => {
 
   afterEach(async () => {
     await cleanup()
+  })
+
+  it('同一目标下仅大小写不同的文件不能静默覆盖', async () => {
+    const other = TEMP_DIR + '/other/A.txt'
+    await write(other, 'other')
+    const moving = move([fileA, other], dirTarget, { concurrency: 1 })
+    if (process.platform === 'darwin' || process.platform === 'win32') {
+      await expect(moving).rejects.toThrow('same destination')
+      expect(await read(fileA)).toBe('hello')
+      expect(await read(other)).toBe('other')
+      expect(await isExist(fileTarget)).toBe(false)
+    } else {
+      await moving
+      expect(await read(fileTarget)).toBe('hello')
+      expect(await read(dirTarget + '/A.txt')).toBe('other')
+    }
+  })
+
+  it('递归处理目录时保留排除的后代', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/sub/keep.txt', 'keep')
+    await write(tree + '/sub/drop.txt', 'drop')
+    const patterns = [tree, '!' + tree + '/**/keep.txt']
+    await move(patterns, TEMP_DIR + '/out')
+    expect(await isExist(tree + '/sub/keep.txt')).toBe(true)
+    expect(await isExist(tree + '/sub/drop.txt')).toBe(false)
+    expect(await isExist(TEMP_DIR + '/out/tree/sub/keep.txt')).toBe(false)
+    expect(await isExist(TEMP_DIR + '/out/tree/sub/drop.txt')).toBe(true)
+  })
+
+  it.skipIf(process.platform === 'win32')('移动嵌套目录保留断链、空目录和隐藏文件', async () => {
+    const tree = TEMP_DIR + '/tree'
+    const output = dirTarget + '/tree'
+    await mkdir(tree + '/sub/empty')
+    await symlink('../missing', tree + '/sub/dangling')
+    await write(tree + '/sub/.config', 'kept')
+    await move(tree, dirTarget)
+    expect(await readlink(output + '/sub/dangling')).toBe('../missing')
+    expect(await isExist(output + '/sub/empty')).toBe(true)
+    expect(await read(output + '/sub/.config')).toBe('kept')
+    expect(await isExist(tree)).toBe(false)
+  })
+
+  it('目标计算期间新增的文件不随源目录删除', async () => {
+    const tree = TEMP_DIR + '/live'
+    await write(tree + '/original', 'before')
+    await move(tree, async () => {
+      await write(tree + '/late', 'later')
+      return dirTarget
+    })
+    expect(await isExist(tree + '/late')).toBe(true)
+    expect(await isExist(dirTarget + '/live/original')).toBe(true)
+    expect(await isExist(dirTarget + '/live/late')).toBe(false)
+  })
+
+  it('复制完成后源内容被修改时保留新版本', async () => {
+    const copy = fs.copyFile
+    const copying = vi.spyOn(fs, 'copyFile').mockImplementationOnce(async (src, dest) => {
+      await copy(src, dest)
+      await write(String(src), 'updated during copy', { flag: 'a' })
+    })
+    try {
+      await expect(move(fileA, dirTarget)).rejects.toThrow()
+      expect(await read(fileA)).toBe('helloupdated during copy')
+      expect(await read(fileTarget)).toBe('hello')
+    } finally {
+      copying.mockRestore()
+    }
+  })
+
+  it('目标回调替换源文件时不搬走新文件', async () => {
+    await expect(
+      move(fileA, async () => {
+        await write(fileA, 'replacement')
+        return dirTarget
+      }),
+    ).rejects.toThrow()
+    expect(await read(fileA)).toBe('replacement')
+    expect(await isExist(fileTarget)).toBe(false)
   })
 
   it('应正常移动单个文件', async () => {
@@ -116,13 +195,45 @@ describe('move', () => {
     expect(await isExist(`${dirTarget}/b.txt`)).toBe(true)
   })
 
-  it('copy 失败时应抛出错误', async () => {
-    // 使用无效的目标路径来模拟 copy 失败
-    const invalidTarget =
-      process.platform === 'win32'
-        ? `${TEMP_DIR}/invalid<>:"|?*path` // Windows 非法字符
-        : `${TEMP_DIR}/\0invalidpath` // Unix 非法字符
+  it('部分复制失败时所有源都保留，已完成的副本仍可用', async () => {
+    await write(dirTarget + '/b.txt/keep.txt', 'existing')
+    await expect(move([fileA, fileB], dirTarget, { concurrency: 1 })).rejects.toThrow(
+      AggregateError,
+    )
+    expect(await read(fileA)).toBe('hello')
+    expect(await read(fileB)).toBe('world')
+    expect(await read(fileTarget)).toBe('hello')
+    expect(await read(dirTarget + '/b.txt/keep.txt')).toBe('existing')
+  })
 
-    await expect(move(fileA, invalidTarget)).rejects.toThrow()
+  it('拒绝嵌套目标，避免并发合并时覆盖内容', async () => {
+    const folder = TEMP_DIR + '/folder'
+    const child = TEMP_DIR + '/other/x.txt'
+    await write(folder + '/x.txt', 'first')
+    await write(child, 'second')
+    await expect(
+      move([folder, child], (dir) => (dir.endsWith('/other') ? dirTarget + '/folder' : dirTarget)),
+    ).rejects.toThrow('overlapping destinations')
+    expect(await read(folder + '/x.txt')).toBe('first')
+    expect(await read(child)).toBe('second')
+    expect(await isExist(dirTarget + '/folder')).toBe(false)
+  })
+
+  it('拒绝将目录覆盖到其他源的父级', async () => {
+    const folder = TEMP_DIR + '/incoming/target'
+    await write(folder + '/a.txt', 'new')
+    await write(fileTarget, 'old')
+    await expect(
+      move([folder, fileTarget], (dir) =>
+        dir.endsWith('/incoming') ? TEMP_DIR : TEMP_DIR + '/out',
+      ),
+    ).rejects.toThrow('overlaps a source')
+    expect(await read(fileTarget)).toBe('old')
+    expect(await read(folder + '/a.txt')).toBe('new')
+  })
+  it('移动到原目录不会擅自改名', async () => {
+    await expect(move(fileA, TEMP_DIR)).rejects.toThrow('overlaps a source')
+    expect(await read(fileA)).toBe('hello')
+    expect(await isExist(TEMP_DIR + '/a.copy.txt')).toBe(false)
   })
 })

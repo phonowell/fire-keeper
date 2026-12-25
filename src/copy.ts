@@ -1,9 +1,6 @@
-import fse from 'fs-extra'
-
 import echo from './echo.js'
 import glob from './glob.js'
-import resolveCopyTarget from './internal/resolveCopyTarget.js'
-import runConcurrent from './runConcurrent.js'
+import copyEntries from './internal/copyEntries.js'
 import wrapList from './wrapList.js'
 
 type Dirname = string | ((dirname: string) => string | Promise<string>)
@@ -17,9 +14,11 @@ type Options = {
 
 /**
  * Copy files with concurrent operations and flexible path handling
+ * The concurrency limit applies across nested directories. Each file is replaced only after a complete copy.
  * @param source - File path(s) or glob pattern(s)
  * @param target - Target directory or path transform function. If empty uses current dir
- * @param options - Filename string/transform, or options object {concurrency?, filename?, echo?}
+ * @param options - Single filename without directories, filename transform, or options object {concurrency?, filename?, echo?}
+ * @throws If destinations overlap each other or any source
  * @example
  * copy('src.txt') // Creates src.copy.txt
  * copy('src.txt', 'dist') // Creates dist/src.txt
@@ -48,18 +47,13 @@ const copy = async (
   }
 
   const filename = typeof options === 'object' ? optionObject?.filename : options
-  await runConcurrent(
-    optionObject?.concurrency ?? 5,
-    listSource.map(
-      (src) => async () => fse.copy(src, await resolveCopyTarget(src, target, filename)),
-    ),
-  )
+  await copyEntries('copy', listSource, optionObject?.concurrency ?? 5, target, filename)
 
   if (!shouldEcho) return
   const targetInfo = target && typeof target === 'string' ? ` to **${target}**` : ''
   const optionsInfo = options && typeof options === 'string' ? ` as **${options}**` : ''
 
-  echo('copy', `copied **${wrapList(source)}**${targetInfo}${optionsInfo}`)
+  echo('copy', `copied ${wrapList(source)}${targetInfo}${optionsInfo}`)
 }
 
 export default copy

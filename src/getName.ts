@@ -19,19 +19,8 @@ export type GetNameResult = {
 const getName = (input: string): GetNameResult => {
   if (!input) throw new Error(`getName/error: empty input`)
 
-  const ipt = input.replace(/\\/g, '/')
-
-  const extname = path.extname(ipt)
-  const basename = path.basename(ipt, extname)
-  let dirname = path.dirname(ipt)
-  const filename = `${basename}${extname}`
-
-  // Special handling for edge cases to match expected behavior
-
-  // Handle UNC paths: //server/share/file.txt -> //server/share/
-  if (ipt.startsWith('//') && dirname.match(/^\/\/[^/]+\/[^/]+$/)) dirname = `${dirname}/`
-
-  return { basename, dirname, extname, filename }
+  const { name, dir, ext, base } = path.win32.parse(input.replaceAll('\\', '/'))
+  return { basename: name, dirname: dir || '.', extname: ext, filename: base }
 }
 
 export default getName

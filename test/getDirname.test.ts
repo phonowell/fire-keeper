@@ -21,4 +21,8 @@ describe('getDirname', () => {
   it('空输入应抛出异常', () => {
     expect(() => getDirname('')).toThrowError(/empty input/)
   })
+
+  it('盘符根不能退化成相对盘符路径', () => {
+    expect(getDirname('C:/file.txt')).toBe('C:/')
+  })
 })

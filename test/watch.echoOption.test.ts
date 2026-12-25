@@ -1,66 +1,45 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { EventEmitter } from 'node:events'
 
-type Handler = (value: unknown) => void
-
-class MockWatcher {
-  private handlers = new Map<string, Handler[]>()
-
-  close = () => Promise.resolve()
-
-  emit = (event: string, value: unknown) => {
-    const list = this.handlers.get(event) ?? []
-    for (const handler of list) handler(value)
-  }
-
-  on = (event: string, handler: Handler) => {
-    const list = this.handlers.get(event) ?? []
-    list.push(handler)
-    this.handlers.set(event, list)
-    return this
-  }
-}
-
-const watchers: MockWatcher[] = []
-
-vi.mock('chokidar', () => ({
-  watch: () => {
-    const watcher = new MockWatcher()
-    watchers.push(watcher)
-    return watcher
-  },
-}))
+import { afterEach, expect, it, vi } from 'vitest'
 
 import watch from '../src/watch.js'
 
-describe('watch echo option', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
-    watchers.splice(0, watchers.length)
-  })
+const watcher = Object.assign(new EventEmitter(), { add: vi.fn(), close: vi.fn() })
+vi.mock('chokidar', () => ({ watch: () => watcher }))
+vi.mock('../src/glob.js', () => ({ default: async () => ['late.txt'] }))
 
-  it('supports echo false on watcher error', async () => {
-    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    const unwatch = watch('./temp/watch-echo', () => undefined, { echo: false })
-    const watcher = watchers.at(0)
+afterEach(() => {
+  watcher.removeAllListeners()
+  vi.restoreAllMocks()
+  vi.clearAllMocks()
+  vi.useRealTimers()
+})
 
-    if (!watcher) throw new Error('watcher not initialized')
+it.each([false, undefined])('监听错误遵守 echo=%s', async (echo) => {
+  const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
+  const stop = watch('file', vi.fn(), { echo })
+  watcher.emit('error', new Error('boom'))
+  expect(spy).toHaveBeenCalledTimes(echo === false ? 0 : 1)
+  await stop()
+})
 
-    watcher.emit('error', new Error('boom'))
-    expect(spy).not.toHaveBeenCalled()
+it('连续变更只通知最后一次，关闭后取消下一轮通知', async () => {
+  vi.useFakeTimers()
+  const notify = vi.fn()
+  const stop = watch('file', notify)
+  watcher.emit('change', 'first')
+  watcher.emit('change', 'last')
+  expect(notify).not.toHaveBeenCalled()
+  vi.runAllTimers()
+  expect(notify).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/last$/))
+  watcher.emit('change', 'pending')
+  await stop()
+  vi.runAllTimers()
+  expect(notify).toHaveBeenCalledTimes(1)
+})
 
-    await unwatch()
-  })
-
-  it('keeps echo enabled by default on watcher error', async () => {
-    const spy = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    const unwatch = watch('./temp/watch-echo', () => undefined)
-    const watcher = watchers.at(0)
-
-    if (!watcher) throw new Error('watcher not initialized')
-
-    watcher.emit('error', new Error('boom'))
-    expect(spy).toHaveBeenCalled()
-
-    await unwatch()
-  })
+it('关闭后忽略尚未完成的 glob 结果', async () => {
+  const stop = watch('*.txt', vi.fn())
+  await stop()
+  expect(watcher.add).not.toHaveBeenCalled()
 })

@@ -1,13 +1,14 @@
+import { createWriteStream } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 
-import fse from 'fs-extra'
-
 import echo from './echo.js'
 import getFilename from './getFilename.js'
-import normalizePath from './normalizePath.js'
+import assertFilename from './internal/assertFilename.js'
+import literalPath from './internal/literalPath.js'
+import replaceFile, { inspectFile } from './internal/replaceFile.js'
 
 type Options = {
   echo?: boolean
@@ -30,10 +31,10 @@ const toReadable = async (response: Response): Promise<Readable> => {
 }
 
 /**
- * Download file from URL
+ * Download to a temporary file and replace the destination after the stream completes
  * @param url - Source URL to download from
  * @param dir - Target directory path
- * @param filename - Custom filename (auto-detected if omitted)
+ * @param filename - Single filename without directories (auto-detected if omitted)
  * @param options - { echo? }
  * @example
  * download('https://example.com/file.zip', './downloads')
@@ -46,22 +47,29 @@ const download = async (
   { echo: shouldEcho = true }: Options = {},
 ): Promise<void> => {
   if (!url) throw new TypeError('download: url is required')
-  if (!dir) throw new TypeError('download: dir is required')
-  const targetFilename = filename ?? getFilename(url)
+  if (!dir?.trim()) throw new TypeError('download: dir is required')
+  const targetFilename = filename ?? getFilename(url.replace(/[?#].*$/u, ''))
 
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`download: ${response.statusText}`)
-
-  const normalizedDir = normalizePath(dir)
-  await fse.ensureDir(normalizedDir)
-
-  await pipeline(
-    await toReadable(response),
-    fse.createWriteStream(path.join(normalizedDir, targetFilename)),
+  assertFilename(targetFilename, 'download')
+  const normalizedDir = literalPath(dir)
+  const output = path.join(normalizedDir, targetFilename)
+  const current = await inspectFile(output)
+  await replaceFile(
+    output,
+    async (temporaryFile) => {
+      const response = await fetch(url)
+      if (!response.ok) {
+        if (isNodeReadable(response.body)) response.body.destroy()
+        else await response.body?.cancel?.().catch(() => undefined)
+        throw new Error(`download: ${response.statusText}`)
+      }
+      await pipeline(await toReadable(response), createWriteStream(temporaryFile))
+    },
+    current?.isFile() ? current.mode : undefined,
   )
 
   if (shouldEcho) {
-    echo('download', `downloaded **${url}** to **${normalizedDir}**, as **${targetFilename}**`)
+    echo('download', `downloaded to **${output}**`)
   }
 }
 

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, expectTypeOf, it } from 'vitest'
 
 import mkdir from '../src/mkdir.js'
 import read from '../src/read.js'
@@ -22,9 +22,13 @@ describe('read', () => {
   })
 
   afterAll(async () => {
-    try {
-      await remove(TEMP_DIR)
-    } catch {}
+    await remove(TEMP_DIR)
+  })
+
+  it('字面读取不匹配相邻文件', async () => {
+    await write(TEMP_DIR + '/p1.txt', 'neighbor')
+    expect(await read(TEMP_DIR + '/p[1].txt', { literal: true })).toBeUndefined()
+    expect(await read(TEMP_DIR + '/p[1].txt')).toBe('neighbor')
   })
 
   it('应读取文本文件为字符串', async () => {
@@ -37,6 +41,17 @@ describe('read', () => {
     const result = await read(jsonFile)
     expect(result).toEqual({ foo: 'bar' })
     expect(typeof result).toBe('object')
+  })
+
+  it('未指定结构的 JSON 可以是标量，显式类型仍可用', async () => {
+    const path = `${TEMP_DIR}/scalar.json`
+    await write(path, '42')
+    const value = await read(path)
+    const typed = await read<number>(path)
+    expectTypeOf(value).toBeUnknown()
+    expectTypeOf(typed).toEqualTypeOf<number | undefined>()
+    expect(value).toBe(42)
+    expect(typed).toBe(value)
   })
 
   it('应读取 YAML 文件为对象', async () => {
@@ -68,8 +83,30 @@ describe('read', () => {
     expect(await read(utf8File)).toBe('中文内容')
   })
 
+  it('未知扩展名不截断跨采样边界的多字节字符', async () => {
+    const file = `${TEMP_DIR}/unicode.dat`
+    const content = 'x'.repeat(7999) + '汉字'
+    await write(file, content)
+    const value = await read(file)
+    expectTypeOf(value).toEqualTypeOf<Buffer | string | undefined>()
+    expect(typeof value).toBe('string')
+    expect(value).toBe(content)
+  })
+
+  it.each([0, 255])('长文本前缀后出现二进制字节 %i 时保持字节不变', async (byte) => {
+    const data = Buffer.concat([Buffer.alloc(9000, 65), Buffer.from([byte])])
+    const path = `${TEMP_DIR}/byte-${byte}.dat`
+    await write(path, data)
+    const value = await read(path)
+    expect(Buffer.isBuffer(value)).toBe(true)
+    expect(value).toEqual(data)
+  })
+
   it('raw 选项应返回 Buffer', async () => {
     const result = await read(txtFile, { raw: true })
+    expectTypeOf(result).toEqualTypeOf<Buffer | undefined>()
+    const rawJson = await read(jsonFile, { raw: true })
+    expectTypeOf(rawJson).toEqualTypeOf<Buffer | undefined>()
     expect(Buffer.isBuffer(result)).toBe(true)
     expect(result?.toString()).toBe('hello world')
   })

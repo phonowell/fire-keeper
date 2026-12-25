@@ -1,7 +1,8 @@
-import { lstat, symlink } from 'node:fs/promises'
+import fs, { lstat, symlink } from 'node:fs/promises'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import glob from '../src/glob.js'
 import isExist from '../src/isExist.js'
 import mkdir from '../src/mkdir.js'
 import remove from '../src/remove.js'
@@ -19,6 +20,50 @@ describe('remove', () => {
   afterEach(async () => {
     await remove(TEMP_DIR)
   })
+
+  it('复用目录列表保留 ignore、隐藏项和不区分大小写的排除条件', async () => {
+    const tree = tempFile('selected')
+    for (const name of ['keep.txt', 'visible.txt', '.hidden', 'sub/keep.TXT', 'sub/other'])
+      await write(tree + '/' + name, 'data')
+    const ignore = ['**/keep.txt', tree + '/sub/other']
+    const listed = await glob(tree, {
+      onlyFiles: false,
+      ignore,
+      dot: false,
+      caseSensitiveMatch: false,
+    })
+    ignore.length = 0
+    await remove(listed)
+    expect(await isExist(tree + '/visible.txt')).toBe(false)
+    for (const name of ['keep.txt', '.hidden', 'sub/keep.TXT', 'sub/other'])
+      expect(await isExist(tree + '/' + name)).toBe(true)
+  })
+
+  it('递归处理目录时保留排除的后代', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/sub/keep.txt', 'keep')
+    await write(tree + '/sub/drop.txt', 'drop')
+    const patterns = [tree, '!' + tree + '/**/keep.txt']
+    await remove(await glob(patterns, { onlyFiles: false }))
+    expect(await isExist(tree + '/sub/keep.txt')).toBe(true)
+    expect(await isExist(tree + '/sub/drop.txt')).toBe(false)
+  })
+
+  it.each(['/', 'C:/', '//server/share/'])(
+    '在任何删除前拒绝列表中的根路径 %s',
+    async (rootPath) => {
+      const deletion = vi.spyOn(fs, 'rm').mockImplementation(async () => undefined)
+      try {
+        const listed = Object.assign([tempFile('a.txt'), rootPath], {
+          __IS_LISTED_AS_SOURCE__: true,
+        })
+        await expect(remove(listed)).rejects.toThrow('filesystem root')
+        expect(deletion).not.toHaveBeenCalled()
+      } finally {
+        deletion.mockRestore()
+      }
+    },
+  )
 
   it('应删除单个文件', async () => {
     const file = tempFile('a.txt')
@@ -101,5 +146,17 @@ describe('remove', () => {
 
     await remove(link)
     await expect(lstat(link)).rejects.toThrow()
+  })
+
+  it('删除带方括号的文件不影响相邻文件，字面重试也保持安全', async () => {
+    const wanted = tempFile('page[1].txt')
+    const other = tempFile('page1.txt')
+    await write(wanted, 'one')
+    await write(other, 'another')
+    await remove(wanted)
+    expect(await isExist(wanted)).toBe(false)
+    expect(await isExist(other)).toBe(true)
+    await remove(await glob(wanted, { literal: true }))
+    expect(await isExist(other)).toBe(true)
   })
 })

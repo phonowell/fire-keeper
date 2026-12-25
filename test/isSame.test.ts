@@ -64,4 +64,23 @@ describe('isSame', () => {
     expect(await isSame(fileA, fileB)).toBe(true)
     expect(await isSame(fileA, fileSpecial)).toBe(true)
   })
+
+  it('按实际文件名比较，缺少字面文件时不能用模式替代', async () => {
+    await write(tmpDir + '/page1.txt', 'hello world')
+    expect(await isSame(tmpDir + '/page[1].txt', fileA)).toBe(false)
+    await write(tmpDir + '/page[1].txt', 'different')
+    expect(await isSame(tmpDir + '/page[1].txt', fileA)).toBe(false)
+  })
+
+  it('比较多块文件及末尾的非整块差异', async () => {
+    const a = tmpDir + '/left.bin'
+    const b = tmpDir + '/right.bin'
+    const data = Buffer.alloc(1024 * 1024 + 3, 123)
+    await write(a, data)
+    await write(b, data)
+    expect(await isSame(a, b)).toBe(true)
+    data[data.length - 1] = 0
+    await write(b, data)
+    expect(await isSame(a, b)).toBe(false)
+  })
 })

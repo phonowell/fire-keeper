@@ -1,7 +1,7 @@
-import fse from 'fs-extra'
+import { mkdir as createDir } from 'node:fs/promises'
 
 import echo from './echo.js'
-import normalizePath from './normalizePath.js'
+import literalPath from './internal/literalPath.js'
 import runConcurrent from './runConcurrent.js'
 import toArray from './toArray.js'
 import wrapList from './wrapList.js'
@@ -23,15 +23,15 @@ const mkdir = async (
   source: string | string[],
   { concurrency = 5, echo: shouldEcho = true }: Options = {},
 ): Promise<void> => {
-  const patterns = toArray(source).map(normalizePath).filter(Boolean)
+  const patterns = toArray(source).map(literalPath).filter(Boolean)
   if (!patterns.length) return
 
   await runConcurrent(
     concurrency,
-    patterns.map((pattern) => () => fse.ensureDir(pattern)),
+    patterns.map((pattern) => () => createDir(pattern, { recursive: true })),
   )
 
-  if (shouldEcho) echo('mkdir', `created **${wrapList(source)}**`)
+  if (shouldEcho) echo('mkdir', `created ${wrapList(source)}`)
 }
 
 export default mkdir

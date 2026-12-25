@@ -1,152 +1,132 @@
-import fs from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
+import { symlink } from 'node:fs/promises'
+import { resolve } from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import glob from '../src/glob.js'
 import mkdir from '../src/mkdir.js'
+import normalizePath from '../src/normalizePath.js'
 import remove from '../src/remove.js'
 import watch from '../src/watch.js'
+import write from '../src/write.js'
 
-const TEMP_DIR = './temp/watch'
-const tempFile = `${TEMP_DIR}/watch-test.txt`
-const tempFile2 = `${TEMP_DIR}/watch-test2.txt`
+const dir = './temp/watch'
+const first = `${dir}/first.txt`
+const second = `${dir}/second.txt`
 
 describe('watch', () => {
   beforeEach(async () => {
-    await remove(TEMP_DIR)
-    await mkdir(TEMP_DIR)
+    await remove(dir)
+    await mkdir(dir)
+    writeFileSync(first, 'a')
+    writeFileSync(second, 'b')
   })
+
   afterEach(async () => {
-    await remove(TEMP_DIR)
+    await remove(dir)
   })
 
-  it('监听单个文件变更并回调', async () => {
-    fs.writeFileSync(tempFile, 'init')
-    let called = ''
-    const unwatch = watch(tempFile, (p) => {
-      called = p
-    })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    fs.appendFileSync(tempFile, 'change')
-    // 等待回调发生或超时
-    await new Promise((resolve, reject) => {
-      const start = Date.now()
-      const timer = setInterval(() => {
-        if (called) {
-          clearInterval(timer)
-          resolve(null)
-        } else if (Date.now() - start > 1500) {
-          clearInterval(timer)
-          reject(new Error('watch callback not triggered'))
-        }
-      }, 50)
-    })
-    await unwatch()
-    expect(called).toContain('watch-test.txt')
+  it.each(['tree', 'tree/**/*'])('监听 %s 不通过链接报告外部文件', async (pattern) => {
+    const tree = dir + '/tree'
+    await mkdir(tree)
+    const local = tree + '/local.txt'
+    await write(local, 'inside')
+    await mkdir(dir + '/outside')
+    const external = dir + '/outside/second.txt'
+    await write(external, 'external')
+    await symlink(resolve(dir + '/outside'), tree + '/alias', 'junction')
+    const notify = vi.fn()
+    const stop = watch(dir + '/' + pattern, notify, { debounce: 0, echo: false })
+    try {
+      await vi.waitFor(
+        () => {
+          if (!notify.mock.calls.length) appendFileSync(local, 'ready')
+          expect(notify).toHaveBeenCalledWith(normalizePath(local))
+        },
+        { timeout: 3000 },
+      )
+      appendFileSync(external, 'outside')
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(notify.mock.calls.map(([name]) => name)).not.toContain(
+        normalizePath(tree + '/alias/second.txt'),
+      )
+    } finally {
+      await stop()
+    }
   })
 
-  it('监听多个文件时变更第一个文件能回调', async () => {
-    fs.writeFileSync(tempFile, 'a')
-    fs.writeFileSync(tempFile2, 'b')
-    let called = ''
-    const unwatch = watch([tempFile, tempFile2], (p) => {
-      called = p
-    })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    fs.appendFileSync(tempFile, '1')
-    await new Promise((resolve, reject) => {
-      const start = Date.now()
-      const timer = setInterval(() => {
-        if (called.includes('watch-test.txt')) {
-          clearInterval(timer)
-          resolve(null)
-        } else if (Date.now() - start > 2000) {
-          clearInterval(timer)
-          reject(new Error('watch callback not triggered'))
-        }
-      }, 50)
-    })
-    await unwatch()
-    expect(called).toContain('watch-test.txt')
+  it('连续替换同一个文件仍然收到变化', async () => {
+    const notify = vi.fn()
+    const stop = watch(first, notify, { debounce: 120 })
+    try {
+      await vi.waitFor(
+        () => {
+          if (!notify.mock.calls.length) appendFileSync(first, 'ready')
+          expect(notify).toHaveBeenCalled()
+        },
+        { timeout: 3000, interval: 220 },
+      )
+      for (const value of ['first replacement', 'second replacement']) {
+        notify.mockClear()
+        await write(first, value)
+        await vi.waitFor(() => expect(notify).toHaveBeenCalledWith(normalizePath(first)), {
+          timeout: 3000,
+        })
+      }
+    } finally {
+      await stop()
+    }
   })
 
-  it('监听多个文件时变更第二个文件能回调', async () => {
-    fs.writeFileSync(tempFile, 'a')
-    fs.writeFileSync(tempFile2, 'b')
-    let called = ''
-    const unwatch = watch([tempFile, tempFile2], (p) => {
-      called = p
-    })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    fs.appendFileSync(tempFile2, '2')
-    await new Promise((resolve, reject) => {
-      const start = Date.now()
-      const timer = setInterval(() => {
-        if (called.includes('watch-test2.txt')) {
-          clearInterval(timer)
-          resolve(null)
-        } else if (Date.now() - start > 2000) {
-          clearInterval(timer)
-          reject(new Error('watch callback not triggered'))
-        }
-      }, 50)
-    })
-    await unwatch()
-    expect(called).toContain('watch-test2.txt')
+  it.each([
+    { source: first, changed: first },
+    { source: [first, second], changed: first },
+    { source: [first, second], changed: second },
+    { source: `${dir}/*.txt`, changed: second },
+  ])('监听 $source 并报告 $changed 的规范路径', async ({ source, changed }) => {
+    const notify = vi.fn()
+    const stop = watch(source, notify, { debounce: 0 })
+    try {
+      await vi.waitFor(
+        () => {
+          if (!notify.mock.calls.length) appendFileSync(changed, 'x')
+          expect(notify).toHaveBeenCalledWith(normalizePath(changed))
+        },
+        { timeout: 3000 },
+      )
+    } finally {
+      await stop()
+    }
+    notify.mockClear()
+    appendFileSync(changed, 'after close')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(notify).not.toHaveBeenCalled()
   })
 
-  it('支持 debounce 配置', async () => {
-    fs.writeFileSync(tempFile, 'init')
-    let count = 0
-    const unwatch = watch(
-      tempFile,
-      () => {
-        count++
-      },
-      { debounce: 200 },
-    )
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    fs.appendFileSync(tempFile, '1')
-    fs.appendFileSync(tempFile, '2')
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    await unwatch()
-    expect(count).toBe(1)
-  })
-
-  it('支持 glob 模式监听', async () => {
-    fs.writeFileSync(tempFile, 'init')
-    let called = ''
-    const unwatch = watch(`${TEMP_DIR}/*.txt`, (p) => {
-      called = p
-    })
-    // 等待 glob 解析完成并挂到 watcher
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    fs.appendFileSync(tempFile, 'change')
-    await new Promise((resolve, reject) => {
-      const start = Date.now()
-      const timer = setInterval(() => {
-        if (called) {
-          clearInterval(timer)
-          resolve(null)
-        } else if (Date.now() - start > 2000) {
-          clearInterval(timer)
-          reject(new Error('watch callback not triggered'))
-        }
-      }, 50)
-    })
-    await unwatch()
-    expect(called).toContain('watch-test.txt')
-  })
-
-  it('返回关闭函数可正常关闭 watcher', async () => {
-    fs.writeFileSync(tempFile, 'init')
-    let called = false
-    const unwatch = watch(tempFile, () => {
-      called = true
-    })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    await unwatch()
-    fs.appendFileSync(tempFile, 'change')
-    await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(called).toBe(false)
-  })
+  it.each([dir, dir + '/*.txt', dir + '/**', 'listed'])(
+    '%s 中的排除项不会触发监听',
+    async (source) => {
+      const notify = vi.fn()
+      const paths =
+        source === 'listed'
+          ? await glob([dir, '!' + second], { onlyFiles: false })
+          : [source, '!' + second]
+      const stop = watch(paths, notify, { debounce: 0 })
+      try {
+        await vi.waitFor(
+          () => {
+            if (!notify.mock.calls.length) appendFileSync(first, 'ready')
+            expect(notify).toHaveBeenCalledWith(normalizePath(first))
+          },
+          { timeout: 3000 },
+        )
+        appendFileSync(second, 'ignored')
+        await new Promise((resolve) => setTimeout(resolve, 150))
+        expect(notify).not.toHaveBeenCalledWith(normalizePath(second))
+      } finally {
+        await stop()
+      }
+    },
+  )
 })
