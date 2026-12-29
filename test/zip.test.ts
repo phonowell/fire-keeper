@@ -53,6 +53,17 @@ describe('zip - 真实文件系统测试', () => {
     await remove(TEMP_DIR)
   })
 
+  it('关闭 globstar 仍归档已选目录的深层文件', async () => {
+    await write(tempSrcDir + '/sub/deep/file', 'nested')
+    const listed = await glob(tempSrcDir, {
+      onlyFiles: false,
+      globstar: false,
+      ignore: ['**/unused'],
+    })
+    await zip(listed, TEMP_DIR, 'nested.zip')
+    expect(await entryNames('nested.zip')).toContain('srcdir/sub/deep/file')
+  })
+
   it('目录和递归通配符都不打包链接指向的外部内容', async () => {
     const external = tempFile('external')
     await write(external + '/private.txt', 'private')

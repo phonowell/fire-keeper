@@ -7,7 +7,7 @@ import assertFilename from './assertFilename.js'
 import createEntryKey, { conflictKey } from './entryKey.js'
 import literalPath from './literalPath.js'
 import replaceFile, { inspectFile } from './replaceFile.js'
-import { exclusions } from './sources.js'
+import { listFilters } from './sources.js'
 import { snapshotTree, checkRoots } from './tree.js'
 
 type PathTransform = string | ((name: string) => string | Promise<string>)
@@ -83,8 +83,8 @@ const copyEntries = async (
 ) => {
   if (operation === 'move') checkRoots(sources)
   const tree =
-    operation === 'move' || exclusions.has(sources)
-      ? await snapshotTree(sources, concurrency)
+    operation === 'move' || listFilters(sources)
+      ? await snapshotTree(sources, concurrency, operation)
       : undefined
   const entries = await runConcurrent(
     concurrency,

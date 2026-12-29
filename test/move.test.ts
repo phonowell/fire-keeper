@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import glob from '../src/glob.js'
 import isExist from '../src/isExist.js'
 import mkdir from '../src/mkdir.js'
 import move from '../src/move.js'
@@ -31,6 +32,30 @@ describe('move', () => {
 
   afterEach(async () => {
     await cleanup()
+  })
+
+  it('禁用 globstar 时目录完整递归，排除模式只匹配指定层级', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/sub/keep', 'excluded')
+    await write(tree + '/sub/deep/keep', 'included')
+    const listed = await glob(tree, {
+      onlyFiles: false,
+      globstar: false,
+      ignore: [tree + '/**/keep'],
+    })
+    await move(listed, TEMP_DIR + '/out')
+    expect(await read(TEMP_DIR + '/out/tree/sub/deep/keep')).toBe('included')
+    expect(await isExist(TEMP_DIR + '/out/tree/sub/keep')).toBe(false)
+    expect(await isExist(tree + '/sub/keep')).toBe(true)
+    expect(await isExist(tree + '/sub/deep/keep')).toBe(false)
+  })
+
+  it('带过滤条件的列表缺少源时中止整批移动', async () => {
+    const listed = await glob([fileA, fileB], { ignore: ['**/unrelated'] })
+    await fs.unlink(fileB)
+    await expect(move(listed, dirTarget)).rejects.toThrow()
+    expect(await read(fileA)).toBe('hello')
+    expect(await fs.readdir(dirTarget)).toEqual([])
   })
 
   it('同一目标下仅大小写不同的文件不能静默覆盖', async () => {

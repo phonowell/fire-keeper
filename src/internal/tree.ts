@@ -1,11 +1,12 @@
 import type { Stats } from 'node:fs'
-import { lstat, rmdir, unlink } from 'node:fs/promises'
+import { lstat, rm, rmdir, unlink } from 'node:fs/promises'
 import { basename, dirname, resolve, win32, sep } from 'node:path'
 
 import fg from 'fast-glob'
 
 import runConcurrent from '../runConcurrent.js'
-import { exclusions } from './sources.js'
+import { inspectFile } from './replaceFile.js'
+import { listFilters } from './sources.js'
 
 export const checkRoots = (paths: string[]) => {
   if (paths.some((path) => win32.parse(path).root === path || resolve(path) === resolve('/')))
@@ -21,7 +22,11 @@ export const removeEmpty = async (dir: string) => {
   }
 }
 
-export const snapshotTree = async (paths: string[], concurrency: number) => {
+export const snapshotTree = async (
+  paths: string[],
+  concurrency: number,
+  operation: 'copy' | 'move' | 'remove',
+) => {
   const directories = new Map<string, string[]>()
   const files = new Set<string>()
   const original = new Map<string, Stats>()
@@ -34,8 +39,8 @@ export const snapshotTree = async (paths: string[], concurrency: number) => {
   await runConcurrent(
     concurrency,
     paths.map((path) => async () => {
-      const info = await lstat(path)
-      add(path, info)
+      const info = operation === 'remove' ? await inspectFile(path) : await lstat(path)
+      if (info) add(path, info)
     }),
   )
   if (directories.size) {
@@ -45,7 +50,7 @@ export const snapshotTree = async (paths: string[], concurrency: number) => {
     )
     const entries = await fg(patterns, {
       dot: true,
-      ...exclusions.get(paths),
+      ...listFilters(paths),
       onlyFiles: false,
       stats: true,
       followSymbolicLinks: false,
@@ -87,7 +92,10 @@ export const snapshotTree = async (paths: string[], concurrency: number) => {
     remove: async () => {
       await runConcurrent(
         concurrency,
-        Array.from(files, (file) => () => unlink(file)),
+        Array.from(
+          files,
+          (file) => () => (operation === 'remove' ? rm(file, { force: true }) : unlink(file)),
+        ),
       )
       for (const dir of [...directories.keys()].sort((a, b) => b.length - a.length))
         await removeEmpty(dir)

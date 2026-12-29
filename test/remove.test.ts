@@ -21,6 +21,28 @@ describe('remove', () => {
     await remove(TEMP_DIR)
   })
 
+  it('带过滤条件的列表可重复删除，缺失项不阻止删除其余文件', async () => {
+    const a = tempFile('a')
+    const b = tempFile('b')
+    await write(a, 'a')
+    await write(b, 'b')
+    const listed = await glob([a, b], { ignore: ['**/unrelated'] })
+    await fs.unlink(a)
+    await remove(listed)
+    expect(await isExist(b)).toBe(false)
+    await remove(listed)
+  })
+
+  it('关闭 globstar 仍删除深层文件并保留隐藏项', async () => {
+    const tree = tempFile('tree')
+    await write(tree + '/sub/deep/file', 'delete')
+    await write(tree + '/sub/.hidden', 'keep')
+    const listed = await glob(tree, { onlyFiles: false, globstar: false, dot: false })
+    await remove(listed)
+    expect(await isExist(tree + '/sub/deep')).toBe(false)
+    expect(await isExist(tree + '/sub/.hidden')).toBe(true)
+  })
+
   it('复用目录列表保留 ignore、隐藏项和不区分大小写的排除条件', async () => {
     const tree = tempFile('selected')
     for (const name of ['keep.txt', 'visible.txt', '.hidden', 'sub/keep.TXT', 'sub/other'])

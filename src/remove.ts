@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 
 import echo from './echo.js'
 import glob from './glob.js'
-import { exclusions } from './internal/sources.js'
+import { listFilters } from './internal/sources.js'
 import { checkRoots, snapshotTree } from './internal/tree.js'
 import runConcurrent from './runConcurrent.js'
 import wrapList from './wrapList.js'
@@ -36,8 +36,8 @@ const remove = async (
   }
 
   checkRoots(targets)
-  if (exclusions.has(targets)) {
-    const tree = await snapshotTree(targets, concurrency)
+  if (listFilters(targets)) {
+    const tree = await snapshotTree(targets, concurrency, 'remove')
     await tree.remove()
   } else
     await runConcurrent(

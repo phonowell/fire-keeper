@@ -27,17 +27,21 @@ describe('watch', () => {
     await remove(dir)
   })
 
-  it.each(['tree', 'tree/**/*'])('监听 %s 不通过链接报告外部文件', async (pattern) => {
+  it.each(['tree', 'tree/**/*', 'listed'])('监听 %s 不通过链接报告外部文件', async (pattern) => {
     const tree = dir + '/tree'
     await mkdir(tree)
-    const local = tree + '/local.txt'
+    const local = tree + '/sub/local.txt'
     await write(local, 'inside')
     await mkdir(dir + '/outside')
     const external = dir + '/outside/second.txt'
     await write(external, 'external')
     await symlink(resolve(dir + '/outside'), tree + '/alias', 'junction')
     const notify = vi.fn()
-    const stop = watch(dir + '/' + pattern, notify, { debounce: 0, echo: false })
+    const source =
+      pattern === 'listed'
+        ? await glob(tree, { onlyFiles: false, dot: false, globstar: false })
+        : dir + '/' + pattern
+    const stop = watch(source, notify, { debounce: 0, echo: false })
     try {
       await vi.waitFor(
         () => {

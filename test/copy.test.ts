@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import copy from '../src/copy.js'
+import glob from '../src/glob.js'
 import isExist from '../src/isExist.js'
 import mkdir from '../src/mkdir.js'
 import move from '../src/move.js'
@@ -21,6 +22,22 @@ describe('copy', () => {
 
   afterEach(async () => {
     await remove(TEMP_DIR)
+  })
+
+  it('禁用 globstar 时目录完整递归，排除模式只匹配指定层级', async () => {
+    const tree = TEMP_DIR + '/tree'
+    await write(tree + '/sub/keep', 'excluded')
+    await write(tree + '/sub/deep/keep', 'included')
+    const listed = await glob(tree, {
+      onlyFiles: false,
+      globstar: false,
+      ignore: [tree + '/**/keep'],
+    })
+    await copy(listed, TEMP_DIR + '/out')
+    expect(await read(TEMP_DIR + '/out/tree/sub/deep/keep')).toBe('included')
+    expect(await isExist(TEMP_DIR + '/out/tree/sub/keep')).toBe(false)
+    expect(await isExist(tree + '/sub/keep')).toBe(true)
+    expect(await isExist(tree + '/sub/deep/keep')).toBe(true)
   })
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0).each([

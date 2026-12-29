@@ -16,20 +16,40 @@ export const isListed = (input: string | string[]): input is ListSource =>
 
 type Filters = Pick<
   fg.Options,
-  | 'ignore'
-  | 'caseSensitiveMatch'
-  | 'dot'
-  | 'braceExpansion'
-  | 'extglob'
-  | 'globstar'
-  | 'baseNameMatch'
+  'ignore' | 'caseSensitiveMatch' | 'dot' | 'braceExpansion' | 'extglob' | 'baseNameMatch'
 >
-export const exclusions = new WeakMap<string[], Filters>()
+const exclusions = new WeakMap<string[], Filters>()
 export const listFilters = (input: string | string[]) =>
   Array.isArray(input) ? exclusions.get(input) : undefined
 
-export const markListed = (paths: string[]): ListSource =>
-  Object.assign(paths, { __IS_LISTED_AS_SOURCE__: true as const })
+export const markListed = (
+  paths: string[],
+  {
+    dot = true,
+    caseSensitiveMatch,
+    braceExpansion,
+    extglob,
+    baseNameMatch,
+    globstar,
+  }: fg.Options = {},
+  ignore: string[] = [],
+): ListSource => {
+  if (ignore.length || !dot) {
+    // Internal /** must recurse even when user wildcards only match one segment.
+    exclusions.set(paths, {
+      ignore:
+        globstar === false
+          ? ignore.map((pattern) => pattern.replace(/(?<!\\)\*{2,}/gu, '*'))
+          : ignore,
+      dot,
+      caseSensitiveMatch,
+      braceExpansion,
+      extglob,
+      baseNameMatch,
+    })
+  }
+  return Object.assign(paths, { __IS_LISTED_AS_SOURCE__: true as const })
+}
 
 // Keep an existing directory such as "vol[1]" literal even before a wildcard.
 const patternStart = async (path: string) => {
